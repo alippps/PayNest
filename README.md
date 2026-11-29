@@ -1,6 +1,7 @@
 # Program Perhitungan Gaji Karyawan
 
-Python + Tkinter (GUI) + SQLite (database). Tidak perlu install library tambahan.
+PayNest — aplikasi payroll berbasis Flask + Jinja2 + Bootstrap + SQLite.
+Versi desktop Tkinter tetap tersedia lewat `app.py`.
 
 ## Cara menjalankan
 
