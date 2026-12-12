@@ -1,0 +1,152 @@
+{% extends 'base.html' %}
+{% from '_status.html' import status_badge %}
+
+{% macro pilih_karyawan() %}
+<label class="form-label">Karyawan</label>
+<select class="form-select mb-3" name="id_karyawan" required>
+  <option value="">Pilih karyawan</option>
+  {% for x in employees %}
+  <option value="{{ x.id_karyawan }}">{{ x.id_karyawan }} · {{ x.nama }} · {{ x.gaji_pokok|rupiah }}</option>
+  {% endfor %}
+</select>
+{% endmacro %}
+
+{% block content %}
+<div class="mb-4">
+  <div class="eyebrow">KINERJA &amp; SOP</div>
+  <h1>Pengajuan</h1>
+  <p class="text-muted mb-0">Kenaikan gaji: Dirut → Finance. Pemberhentian: HRD → persetujuan Dirut, atau perintah Dirut → HRD.</p>
+</div>
+
+<div class="row g-4">
+  <div class="col-lg-4 d-grid gap-4 align-content-start">
+    {% if role == 'dirut' %}
+    <div class="card">
+      <div class="card-header">
+        Naikkan gaji
+        <small class="d-block text-muted">Kinerja bagus · dikonfirmasi Finance</small>
+      </div>
+      <div class="card-body">
+        <form method="post" action="{{ url_for('propose_raise') }}">
+          {{ pilih_karyawan() }}
+          <label class="form-label">Kenaikan gaji pokok / bulan (Rp)</label>
+          <input class="form-control mb-3" name="nominal" type="number" min="1" step="1" required>
+          <label class="form-label">Penilaian kinerja</label>
+          <textarea class="form-control mb-3" name="alasan" rows="2" required></textarea>
+          <button class="btn btn-primary w-100">Kirim ke Finance</button>
+        </form>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        Perintahkan pemberhentian
+        <small class="d-block text-muted">Dilaksanakan oleh HRD</small>
+      </div>
+      <div class="card-body">
+        <form method="post" action="{{ url_for('propose_termination') }}">
+          {{ pilih_karyawan() }}
+          <label class="form-label">Alasan / pelanggaran SOP</label>
+          <textarea class="form-control mb-3" name="alasan" rows="2" required></textarea>
+          <button class="btn btn-outline-danger w-100">Kirim perintah ke HRD</button>
+        </form>
+      </div>
+    </div>
+
+    {% elif role == 'hrd' %}
+    <div class="card">
+      <div class="card-header">
+        Usulkan pemberhentian
+        <small class="d-block text-muted">Kinerja buruk / melanggar SOP · butuh persetujuan Dirut</small>
+      </div>
+      <div class="card-body">
+        <form method="post" action="{{ url_for('propose_termination') }}">
+          {{ pilih_karyawan() }}
+          <label class="form-label">Pelanggaran SOP / alasan</label>
+          <textarea class="form-control mb-3" name="alasan" rows="3" required></textarea>
+          <button class="btn btn-outline-danger w-100">Ajukan ke Dirut</button>
+        </form>
+      </div>
+    </div>
+
+    {% else %}
+    <div class="card">
+      <div class="card-body small">
+        <p class="eyebrow">TUGAS FINANCE</p>
+        Konfirmasi kenaikan gaji yang diajukan Dirut. Setelah dikonfirmasi, gaji pokok baru berlaku di payroll berikutnya.
+      </div>
+    </div>
+    {% endif %}
+  </div>
+
+  <div class="col-lg-8">
+    <div class="card">
+      <div class="table-responsive">
+        <table class="table align-middle mb-0">
+          <thead>
+            <tr>
+              <th>Jenis</th>
+              <th>Karyawan</th>
+              <th>Detail</th>
+              <th>Status</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for x in rows %}
+            <tr>
+              <td>
+                {% if x.jenis == 'kenaikan_gaji' %}
+                <span class="badge text-bg-primary">Kenaikan gaji</span>
+                {% else %}
+                <span class="badge text-bg-danger">Pemberhentian</span>
+                {% endif %}
+                <small class="d-block text-muted mt-1">{{ x.tanggal_ajuan[:16] }}</small>
+              </td>
+              <td>
+                <b>{{ x.nama }}</b>
+                <small class="d-block text-muted">{{ x.id_karyawan }} · {{ x.nama_jabatan }} · {{ x.gaji_pokok|rupiah }}</small>
+              </td>
+              <td>
+                {% if x.jenis == 'kenaikan_gaji' %}<b class="text-success">+{{ x.nominal|rupiah }}</b>/bulan<br>{% endif %}
+                <small>{{ x.alasan }}</small>
+                <small class="d-block text-muted">Diajukan: {{ x.diajukan_oleh }}</small>
+                {% if x.diputuskan_oleh %}
+                <small class="d-block text-muted">Diproses: {{ x.diputuskan_oleh }}{% if x.catatan_keputusan %} — {{ x.catatan_keputusan }}{% endif %}</small>
+                {% endif %}
+              </td>
+              <td>{{ status_badge(x.status) }}</td>
+              <td class="text-end text-nowrap">
+                {% if role == 'finance' and x.status == 'menunggu_finance' %}
+                <form method="post" action="{{ url_for('confirm_raise', id_pengajuan=x.id_pengajuan) }}">
+                  <button class="btn btn-sm btn-primary">Konfirmasi</button>
+                </form>
+
+                {% elif role == 'dirut' and x.status == 'menunggu_dirut' %}
+                <form method="post" action="{{ url_for('decide_termination', id_pengajuan=x.id_pengajuan) }}" class="d-flex flex-column gap-1">
+                  <input class="form-control form-control-sm" name="catatan" placeholder="Catatan (opsional)">
+                  <div class="d-flex gap-1">
+                    <button class="btn btn-sm btn-danger flex-fill" name="keputusan" value="setuju"
+                            onclick="return confirm('Setujui pemberhentian {{ x.nama }}?')">Setujui</button>
+                    <button class="btn btn-sm btn-outline-secondary flex-fill" name="keputusan" value="tolak">Tolak</button>
+                  </div>
+                </form>
+
+                {% elif role == 'hrd' and x.status == 'menunggu_hrd' %}
+                <form method="post" action="{{ url_for('execute_termination', id_pengajuan=x.id_pengajuan) }}"
+                      onsubmit="return confirm('Berhentikan {{ x.nama }} sesuai perintah Dirut?')">
+                  <button class="btn btn-sm btn-danger">Laksanakan</button>
+                </form>
+                {% endif %}
+              </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="5" class="text-center text-muted py-5">Belum ada pengajuan.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

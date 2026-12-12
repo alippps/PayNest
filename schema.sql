@@ -53,6 +53,9 @@ CREATE TABLE IF NOT EXISTS karyawan (
                                                  'K/0','K/1','K/2','K/3')),
     tanggal_masuk         TEXT    NOT NULL,       -- format YYYY-MM-DD
     status_aktif          INTEGER NOT NULL DEFAULT 1 CHECK (status_aktif IN (0,1)),
+    kenaikan_gaji         INTEGER NOT NULL DEFAULT 0 CHECK (kenaikan_gaji >= 0),
+                                          -- total kenaikan gaji pokok yg disetujui
+                                          -- (gaji pokok efektif = jabatan + kenaikan)
     UNIQUE (kode_bank, no_rekening)
 );
 
@@ -97,6 +100,49 @@ CREATE TABLE IF NOT EXISTS penggajian (
     no_rekening       TEXT    NOT NULL,
     tanggal_proses    TEXT    NOT NULL DEFAULT (datetime('now','localtime')),
     UNIQUE (id_karyawan, periode)          -- cegah gaji dobel di bulan yg sama
+);
+
+-- ---------------------------------------------------------------------
+-- Rekrutmen: calon yang lulus interview (diinput HRD), menunggu Finance
+-- melengkapi rekening & PTKP. Setelah lengkap -> masuk tabel karyawan.
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS rekrutmen (
+    id_rekrutmen      INTEGER PRIMARY KEY AUTOINCREMENT,
+    nama              TEXT    NOT NULL,
+    email             TEXT    NOT NULL,
+    id_departemen     INTEGER NOT NULL REFERENCES departemen(id_departemen),
+    id_jabatan        INTEGER NOT NULL REFERENCES jabatan(id_jabatan),
+    tanggal_masuk     TEXT    NOT NULL,
+    catatan_interview TEXT    NOT NULL DEFAULT '',
+    status            TEXT    NOT NULL DEFAULT 'menunggu_finance'
+                      CHECK (status IN ('menunggu_finance','selesai','dibatalkan')),
+    id_karyawan       TEXT    REFERENCES karyawan(id_karyawan),
+    diajukan_oleh     TEXT    NOT NULL,
+    diproses_oleh     TEXT,
+    tanggal_ajuan     TEXT    NOT NULL DEFAULT (datetime('now','localtime')),
+    tanggal_proses    TEXT
+);
+
+-- ---------------------------------------------------------------------
+-- Pengajuan antar role:
+--   kenaikan_gaji : Dirut mengajukan -> Finance konfirmasi
+--   pemberhentian : HRD mengajukan  -> Dirut setuju/tolak, atau
+--                   Dirut memerintahkan -> HRD melaksanakan
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS pengajuan (
+    id_pengajuan      INTEGER PRIMARY KEY AUTOINCREMENT,
+    jenis             TEXT    NOT NULL CHECK (jenis IN ('kenaikan_gaji','pemberhentian')),
+    id_karyawan       TEXT    NOT NULL REFERENCES karyawan(id_karyawan),
+    nominal           INTEGER NOT NULL DEFAULT 0 CHECK (nominal >= 0),
+    alasan            TEXT    NOT NULL,
+    status            TEXT    NOT NULL
+                      CHECK (status IN ('menunggu_finance','menunggu_dirut','menunggu_hrd',
+                                        'selesai','ditolak')),
+    diajukan_oleh     TEXT    NOT NULL,
+    diputuskan_oleh   TEXT,
+    catatan_keputusan TEXT,
+    tanggal_ajuan     TEXT    NOT NULL DEFAULT (datetime('now','localtime')),
+    tanggal_putus     TEXT
 );
 
 -- ---------------------------------------------------------------------

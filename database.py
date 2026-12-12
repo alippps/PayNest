@@ -33,7 +33,15 @@ class Database:
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA foreign_keys = ON")
         self.conn.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
+        self._migrasi()
         self.conn.commit()
+
+    def _migrasi(self):
+        # gaji.db lama dibuat sebelum ada kolom kenaikan_gaji -> tambahkan.
+        kolom = {r["name"] for r in self.conn.execute("PRAGMA table_info(karyawan)")}
+        if "kenaikan_gaji" not in kolom:
+            self.conn.execute("ALTER TABLE karyawan ADD COLUMN kenaikan_gaji "
+                              "INTEGER NOT NULL DEFAULT 0 CHECK (kenaikan_gaji >= 0)")
 
     def close(self):
         self.conn.close()
@@ -99,20 +107,24 @@ class Database:
             raise ValidasiError(f"Email sudah dipakai oleh {dup['id_karyawan']}.")
         return d
 
+    def _insert_karyawan(self, d: dict) -> str:
+        """INSERT tanpa commit; pemanggil yang membuka transaksi."""
+        id_baru = self._id_karyawan_baru()
+        self.conn.execute(
+            """INSERT INTO karyawan (id_karyawan, nama, email, id_departemen,
+                   id_jabatan, kode_bank, no_rekening, nama_pemilik_rekening,
+                   status_ptkp, tanggal_masuk)
+               VALUES (?,?,?,?,?,?,?,?,?,?)""",
+            (id_baru, d["nama"], d["email"], d["id_departemen"], d["id_jabatan"],
+             d["kode_bank"], d["no_rekening"], d["nama_pemilik_rekening"],
+             d["status_ptkp"], d["tanggal_masuk"]))
+        return id_baru
+
     def tambah_karyawan(self, data: dict) -> str:
         d = self._validasi_karyawan(data)
         try:
             with self.conn:                       # transaksi: commit / rollback otomatis
-                id_baru = self._id_karyawan_baru()
-                self.conn.execute(
-                    """INSERT INTO karyawan (id_karyawan, nama, email, id_departemen,
-                           id_jabatan, kode_bank, no_rekening, nama_pemilik_rekening,
-                           status_ptkp, tanggal_masuk)
-                       VALUES (?,?,?,?,?,?,?,?,?,?)""",
-                    (id_baru, d["nama"], d["email"], d["id_departemen"], d["id_jabatan"],
-                     d["kode_bank"], d["no_rekening"], d["nama_pemilik_rekening"],
-                     d["status_ptkp"], d["tanggal_masuk"]))
-            return id_baru
+                return self._insert_karyawan(d)
         except sqlite3.IntegrityError as e:
             raise ValidasiError(f"Data ditolak database (duplikat/tidak valid): {e}")
 
@@ -138,7 +150,10 @@ class Database:
                               (1 if aktif else 0, id_karyawan))
 
     def list_karyawan(self, cari: str = "", hanya_aktif: bool = False):
-        sql = """SELECT k.*, d.nama_departemen, j.nama_jabatan
+        sql = """SELECT k.*, d.nama_departemen, j.nama_jabatan,
+                        j.gaji_pokok AS gaji_pokok_jabatan,
+                        j.gaji_pokok + k.kenaikan_gaji AS gaji_pokok,
+                        j.tunjangan_jabatan
                  FROM karyawan k
                  JOIN departemen d ON d.id_departemen = k.id_departemen
                  JOIN jabatan j    ON j.id_jabatan    = k.id_jabatan
@@ -151,7 +166,8 @@ class Database:
 
     def get_karyawan(self, id_karyawan: str):
         return self.conn.execute(
-            """SELECT k.*, j.gaji_pokok, j.tunjangan_jabatan, j.nama_jabatan,
+            """SELECT k.*, j.gaji_pokok + k.kenaikan_gaji AS gaji_pokok,
+                      j.tunjangan_jabatan, j.nama_jabatan,
                       d.nama_departemen
                FROM karyawan k
                JOIN jabatan j ON j.id_jabatan = k.id_jabatan
@@ -209,7 +225,8 @@ class Database:
 
         kandidat = self.conn.execute(
             """SELECT k.id_karyawan, k.nama, k.status_ptkp, k.kode_bank, k.no_rekening,
-                      j.gaji_pokok, j.tunjangan_jabatan, h.*
+                      j.gaji_pokok + k.kenaikan_gaji AS gaji_pokok,
+                      j.tunjangan_jabatan, h.*
                FROM karyawan k
                JOIN jabatan j   ON j.id_jabatan = k.id_jabatan
                JOIN kehadiran h ON h.id_karyawan = k.id_karyawan AND h.periode = ?
@@ -265,3 +282,208 @@ class Database:
         """Hapus slip supaya bisa dihitung ulang (mis. salah input kehadiran)."""
         with self.conn:
             self.conn.execute("DELETE FROM penggajian WHERE id_slip = ?", (id_slip,))
+
+    # ---------------------------------------------------------- rekrutmen
+    def tambah_rekrutmen(self, data: dict, oleh: str) -> int:
+        """HRD: calon lulus interview -> menunggu Finance melengkapi rekening & PTKP."""
+        d = {k: (data.get(k) or "").strip() for k in (
+            "nama", "email", "id_departemen", "id_jabatan", "tanggal_masuk",
+            "catatan_interview")}
+        d["email"] = d["email"].lower()
+        kosong = [f for f in ("nama", "email", "id_departemen", "id_jabatan",
+                              "tanggal_masuk") if not d[f]]
+        if kosong:
+            raise ValidasiError("Field wajib belum diisi: " + ", ".join(kosong))
+        if not RE_EMAIL.match(d["email"]):
+            raise ValidasiError("Format email tidak valid.")
+        try:
+            datetime.strptime(d["tanggal_masuk"], "%Y-%m-%d")
+        except ValueError:
+            raise ValidasiError("Tanggal masuk harus format YYYY-MM-DD.")
+        if self.conn.execute("SELECT 1 FROM karyawan WHERE email = ?",
+                             (d["email"],)).fetchone():
+            raise ValidasiError("Email sudah dipakai karyawan lain.")
+        if self.conn.execute("SELECT 1 FROM rekrutmen WHERE email = ? "
+                             "AND status = 'menunggu_finance'", (d["email"],)).fetchone():
+            raise ValidasiError("Calon dengan email ini sudah menunggu di Finance.")
+        with self.conn:
+            cur = self.conn.execute(
+                """INSERT INTO rekrutmen (nama, email, id_departemen, id_jabatan,
+                       tanggal_masuk, catatan_interview, diajukan_oleh)
+                   VALUES (?,?,?,?,?,?,?)""",
+                (d["nama"], d["email"], d["id_departemen"], d["id_jabatan"],
+                 d["tanggal_masuk"], d["catatan_interview"], oleh))
+        return cur.lastrowid
+
+    def list_rekrutmen(self):
+        return self.conn.execute(
+            """SELECT r.*, d.nama_departemen, j.nama_jabatan, j.gaji_pokok
+               FROM rekrutmen r
+               JOIN departemen d ON d.id_departemen = r.id_departemen
+               JOIN jabatan j    ON j.id_jabatan    = r.id_jabatan
+               ORDER BY r.status != 'menunggu_finance', r.id_rekrutmen DESC""").fetchall()
+
+    def get_rekrutmen(self, id_rekrutmen: int):
+        return self.conn.execute(
+            """SELECT r.*, d.nama_departemen, j.nama_jabatan, j.gaji_pokok
+               FROM rekrutmen r
+               JOIN departemen d ON d.id_departemen = r.id_departemen
+               JOIN jabatan j    ON j.id_jabatan    = r.id_jabatan
+               WHERE r.id_rekrutmen = ?""", (id_rekrutmen,)).fetchone()
+
+    def _rekrutmen_menunggu(self, id_rekrutmen: int):
+        r = self.get_rekrutmen(id_rekrutmen)
+        if not r or r["status"] != "menunggu_finance":
+            raise ValidasiError("Data rekrutmen tidak ditemukan atau sudah diproses.")
+        return r
+
+    def selesaikan_rekrutmen(self, id_rekrutmen: int, data: dict, oleh: str) -> str:
+        """Finance: isi rekening & PTKP -> calon resmi jadi karyawan aktif."""
+        r = self._rekrutmen_menunggu(id_rekrutmen)
+        gabung = {k: str(r[k]) for k in ("nama", "email", "id_departemen",
+                                         "id_jabatan", "tanggal_masuk")}
+        gabung.update({k: data.get(k, "") for k in (
+            "kode_bank", "no_rekening", "nama_pemilik_rekening", "status_ptkp")})
+        d = self._validasi_karyawan(gabung)
+        try:
+            with self.conn:
+                id_baru = self._insert_karyawan(d)
+                self.conn.execute(
+                    """UPDATE rekrutmen SET status='selesai', id_karyawan=?,
+                           diproses_oleh=?, tanggal_proses=datetime('now','localtime')
+                       WHERE id_rekrutmen=?""", (id_baru, oleh, id_rekrutmen))
+            return id_baru
+        except sqlite3.IntegrityError as e:
+            raise ValidasiError(f"Data ditolak database (duplikat/tidak valid): {e}")
+
+    def batalkan_rekrutmen(self, id_rekrutmen: int, oleh: str):
+        self._rekrutmen_menunggu(id_rekrutmen)
+        with self.conn:
+            self.conn.execute(
+                """UPDATE rekrutmen SET status='dibatalkan', diproses_oleh=?,
+                       tanggal_proses=datetime('now','localtime')
+                   WHERE id_rekrutmen=?""", (oleh, id_rekrutmen))
+
+    # ---------------------------------------------------------- pengajuan
+    def _karyawan_aktif(self, id_karyawan: str):
+        k = self.get_karyawan(id_karyawan)
+        if not k or not k["status_aktif"]:
+            raise ValidasiError("Karyawan tidak ditemukan atau sudah nonaktif.")
+        return k
+
+    def _cek_belum_ada_pengajuan(self, id_karyawan: str, jenis: str):
+        if self.conn.execute(
+                "SELECT 1 FROM pengajuan WHERE id_karyawan=? AND jenis=? "
+                "AND status LIKE 'menunggu_%'", (id_karyawan, jenis)).fetchone():
+            raise ValidasiError("Karyawan ini masih punya pengajuan serupa yang belum selesai.")
+
+    def ajukan_kenaikan(self, id_karyawan: str, nominal, alasan: str, oleh: str) -> int:
+        """Dirut: kinerja bagus -> kenaikan gaji pokok, menunggu konfirmasi Finance."""
+        self._karyawan_aktif(id_karyawan)
+        try:
+            nominal = int(str(nominal).replace(".", "").replace(",", "").strip())
+        except ValueError:
+            raise ValidasiError("Nominal kenaikan harus angka.")
+        if nominal <= 0:
+            raise ValidasiError("Nominal kenaikan harus lebih dari 0.")
+        if not (alasan or "").strip():
+            raise ValidasiError("Alasan / penilaian kinerja wajib diisi.")
+        self._cek_belum_ada_pengajuan(id_karyawan, "kenaikan_gaji")
+        with self.conn:
+            cur = self.conn.execute(
+                """INSERT INTO pengajuan (jenis, id_karyawan, nominal, alasan, status,
+                       diajukan_oleh)
+                   VALUES ('kenaikan_gaji', ?, ?, ?, 'menunggu_finance', ?)""",
+                (id_karyawan, nominal, alasan.strip(), oleh))
+        return cur.lastrowid
+
+    def ajukan_pemberhentian(self, id_karyawan: str, alasan: str, oleh: str,
+                             menunggu: str) -> int:
+        """
+        menunggu='menunggu_dirut' : HRD mengajukan, butuh persetujuan Dirut.
+        menunggu='menunggu_hrd'   : perintah Dirut, tinggal dilaksanakan HRD.
+        """
+        if menunggu not in ("menunggu_dirut", "menunggu_hrd"):
+            raise ValueError(menunggu)
+        self._karyawan_aktif(id_karyawan)
+        if not (alasan or "").strip():
+            raise ValidasiError("Alasan pemberhentian (pelanggaran SOP) wajib diisi.")
+        self._cek_belum_ada_pengajuan(id_karyawan, "pemberhentian")
+        with self.conn:
+            cur = self.conn.execute(
+                """INSERT INTO pengajuan (jenis, id_karyawan, alasan, status, diajukan_oleh)
+                   VALUES ('pemberhentian', ?, ?, ?, ?)""",
+                (id_karyawan, alasan.strip(), menunggu, oleh))
+        return cur.lastrowid
+
+    def get_pengajuan(self, id_pengajuan: int):
+        return self.conn.execute("SELECT * FROM pengajuan WHERE id_pengajuan=?",
+                                 (id_pengajuan,)).fetchone()
+
+    def _pengajuan_menunggu(self, id_pengajuan: int, jenis: str, status: str):
+        p = self.get_pengajuan(id_pengajuan)
+        if not p or p["jenis"] != jenis or p["status"] != status:
+            raise ValidasiError("Pengajuan tidak ditemukan atau sudah diproses.")
+        return p
+
+    def _tutup_pengajuan(self, id_pengajuan: int, status: str, oleh: str, catatan: str = ""):
+        self.conn.execute(
+            """UPDATE pengajuan SET status=?, diputuskan_oleh=?, catatan_keputusan=?,
+                   tanggal_putus=datetime('now','localtime')
+               WHERE id_pengajuan=?""", (status, oleh, catatan.strip(), id_pengajuan))
+
+    def konfirmasi_kenaikan(self, id_pengajuan: int, oleh: str):
+        """Finance: terapkan kenaikan ke gaji pokok (berlaku di payroll berikutnya)."""
+        p = self._pengajuan_menunggu(id_pengajuan, "kenaikan_gaji", "menunggu_finance")
+        self._karyawan_aktif(p["id_karyawan"])
+        with self.conn:
+            self.conn.execute("UPDATE karyawan SET kenaikan_gaji = kenaikan_gaji + ? "
+                              "WHERE id_karyawan=?", (p["nominal"], p["id_karyawan"]))
+            self._tutup_pengajuan(id_pengajuan, "selesai", oleh)
+
+    def _berhentikan(self, p, oleh: str):
+        self.conn.execute("UPDATE karyawan SET status_aktif=0 WHERE id_karyawan=?",
+                          (p["id_karyawan"],))
+        self._tutup_pengajuan(p["id_pengajuan"], "selesai", oleh)
+        # pengajuan lain utk karyawan ini (mis. kenaikan gaji) otomatis gugur
+        self.conn.execute(
+            """UPDATE pengajuan SET status='ditolak', diputuskan_oleh='Sistem',
+                   catatan_keputusan='Karyawan sudah diberhentikan.',
+                   tanggal_putus=datetime('now','localtime')
+               WHERE id_karyawan=? AND status LIKE 'menunggu_%'""", (p["id_karyawan"],))
+
+    def putuskan_pemberhentian(self, id_pengajuan: int, setuju: bool, oleh: str,
+                               catatan: str = ""):
+        """Dirut: setujui (karyawan langsung nonaktif) atau tolak usulan HRD."""
+        p = self._pengajuan_menunggu(id_pengajuan, "pemberhentian", "menunggu_dirut")
+        with self.conn:
+            if setuju:
+                self._berhentikan(p, oleh)
+            else:
+                self._tutup_pengajuan(id_pengajuan, "ditolak", oleh, catatan)
+
+    def laksanakan_pemberhentian(self, id_pengajuan: int, oleh: str):
+        """HRD: jalankan perintah pemberhentian dari Dirut."""
+        p = self._pengajuan_menunggu(id_pengajuan, "pemberhentian", "menunggu_hrd")
+        with self.conn:
+            self._berhentikan(p, oleh)
+
+    def list_pengajuan(self):
+        return self.conn.execute(
+            """SELECT p.*, k.nama, j.nama_jabatan,
+                      j.gaji_pokok + k.kenaikan_gaji AS gaji_pokok
+               FROM pengajuan p
+               JOIN karyawan k ON k.id_karyawan = p.id_karyawan
+               JOIN jabatan j  ON j.id_jabatan  = k.id_jabatan
+               ORDER BY p.status NOT LIKE 'menunggu_%', p.id_pengajuan DESC""").fetchall()
+
+    def hitung_tugas(self, role: str) -> dict:
+        """Jumlah item yang sedang menunggu tindakan role tertentu."""
+        rekrutmen = 0
+        if role == "finance":
+            rekrutmen = self.conn.execute(
+                "SELECT COUNT(*) FROM rekrutmen WHERE status='menunggu_finance'").fetchone()[0]
+        pengajuan = self.conn.execute(
+            "SELECT COUNT(*) FROM pengajuan WHERE status=?", (f"menunggu_{role}",)).fetchone()[0]
+        return {"rekrutmen": rekrutmen, "pengajuan": pengajuan,
+                "total": rekrutmen + pengajuan}

@@ -1,0 +1,13 @@
+{# Badge status untuk rekrutmen & pengajuan. #}
+{% macro status_badge(status) -%}
+  {%- set map = {
+    'menunggu_finance': ('text-bg-warning', 'Menunggu Finance'),
+    'menunggu_dirut': ('text-bg-warning', 'Menunggu Dirut'),
+    'menunggu_hrd': ('text-bg-warning', 'Menunggu HRD'),
+    'selesai': ('text-bg-success', 'Selesai'),
+    'ditolak': ('text-bg-secondary', 'Ditolak'),
+    'dibatalkan': ('text-bg-secondary', 'Dibatalkan'),
+  } -%}
+  {%- set b = map.get(status, ('text-bg-light', status)) -%}
+  <span class="badge {{ b[0] }}">{{ b[1] }}</span>
+{%- endmacro %}

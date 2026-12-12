@@ -1,0 +1,43 @@
+{% extends 'base.html' %}
+
+{% block body_attrs %} class="d-flex align-items-center justify-content-center"{% endblock %}
+
+{% block body %}
+<main class="w-100 px-3" style="max-width:400px">
+  <div class="text-center mb-4">
+    <h1 class="fw-bold" style="color:var(--primary)">✦ PayNest</h1>
+    <p class="text-muted mb-0">Masuk untuk mengelola penggajian</p>
+  </div>
+
+  {% include '_flashes.html' %}
+
+  <div class="card">
+    <div class="card-body p-4">
+      <form method="post">
+        <div class="mb-3">
+          <label class="form-label" for="username">Username</label>
+          <input class="form-control" id="username" name="username" required autofocus value="{{ request.form.username }}">
+        </div>
+        <div class="mb-4">
+          <label class="form-label" for="password">Password</label>
+          <input class="form-control" id="password" name="password" type="password" required>
+        </div>
+        <button class="btn btn-primary w-100">Login</button>
+      </form>
+    </div>
+  </div>
+
+  <div class="card mt-3">
+    <div class="card-body small">
+      <p class="eyebrow">AKUN DEMO</p>
+      {% for username, u in users %}
+      <div class="d-flex justify-content-between py-1">
+        <span>{{ loop.index }}. {{ u.nama }} <span class="badge text-bg-light">{{ role_label[u.role] }}</span></span>
+        <code>{{ username }} / {{ u.password }}</code>
+      </div>
+      {% endfor %}
+      <p class="text-muted mt-2 mb-0">Urutan jabatan: Dirut → HRD → Finance.</p>
+    </div>
+  </div>
+</main>
+{% endblock %}

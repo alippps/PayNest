@@ -1,0 +1,158 @@
+{% extends 'base.html' %}
+{% from '_status.html' import status_badge %}
+
+{% block content %}
+<div class="mb-4">
+  <div class="eyebrow">ALUR KARYAWAN BARU</div>
+  <h1>Rekrutmen</h1>
+  <p class="text-muted mb-0">HRD input calon yang lulus interview → Finance lengkapi rekening &amp; PTKP → karyawan aktif.</p>
+</div>
+
+<div class="row g-4">
+  <div class="col-lg-4">
+    {% if role == 'hrd' %}
+    {# HRD: input calon yang lulus interview #}
+    <div class="card">
+      <div class="card-header">Calon lulus interview</div>
+      <div class="card-body">
+        <form method="post" action="{{ url_for('add_recruitment') }}">
+          <label class="form-label">Nama</label>
+          <input class="form-control mb-3" name="nama" required>
+
+          <label class="form-label">Email</label>
+          <input class="form-control mb-3" name="email" type="email" required>
+
+          <label class="form-label">Departemen</label>
+          <select class="form-select mb-3" name="id_departemen" required>
+            {% for x in departments %}
+            <option value="{{ x.id_departemen }}">{{ x.nama_departemen }}</option>
+            {% endfor %}
+          </select>
+
+          <label class="form-label">Jabatan</label>
+          <select class="form-select mb-3" name="id_jabatan" required>
+            {% for x in positions %}
+            <option value="{{ x.id_jabatan }}">{{ x.nama_jabatan }} · {{ x.gaji_pokok|rupiah }}</option>
+            {% endfor %}
+          </select>
+
+          <label class="form-label">Tanggal masuk</label>
+          <input class="form-control mb-3" name="tanggal_masuk" type="date" value="{{ today }}" required>
+
+          <label class="form-label">Catatan interview</label>
+          <textarea class="form-control mb-3" name="catatan_interview" rows="2" placeholder="Opsional"></textarea>
+
+          <button class="btn btn-primary w-100">Kirim ke Finance</button>
+        </form>
+      </div>
+    </div>
+
+    {% elif role == 'finance' and lengkapi %}
+    {# Finance: lengkapi rekening & PTKP #}
+    <div class="card">
+      <div class="card-header">Lengkapi data: {{ lengkapi.nama }}</div>
+      <div class="card-body">
+        <p class="small text-muted">
+          {{ lengkapi.nama_jabatan }} · {{ lengkapi.nama_departemen }} · {{ lengkapi.gaji_pokok|rupiah }}<br>
+          {{ lengkapi.email }} · masuk {{ lengkapi.tanggal_masuk }}
+        </p>
+        <form method="post" action="{{ url_for('complete_recruitment', id_rekrutmen=lengkapi.id_rekrutmen) }}">
+          <label class="form-label">Bank</label>
+          <select class="form-select mb-3" name="kode_bank" required>
+            {% for x in banks %}
+            <option value="{{ x.kode_bank }}">{{ x.kode_bank }} · {{ x.nama_bank }}</option>
+            {% endfor %}
+          </select>
+
+          <label class="form-label">No. rekening</label>
+          <input class="form-control mb-3" name="no_rekening" inputmode="numeric" required autofocus>
+
+          <label class="form-label">Nama pemilik rekening</label>
+          <input class="form-control mb-3" name="nama_pemilik_rekening" value="{{ lengkapi.nama }}" required>
+
+          <label class="form-label">PTKP</label>
+          <select class="form-select mb-3" name="status_ptkp">
+            {% for x in ptkp %}
+            <option>{{ x }}</option>
+            {% endfor %}
+          </select>
+
+          <div class="d-flex gap-2">
+            <button class="btn btn-primary flex-fill">Aktifkan karyawan</button>
+            <a class="btn btn-outline-secondary" href="{{ url_for('recruitment') }}">Batal</a>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    {% else %}
+    <div class="card">
+      <div class="card-body small">
+        <p class="eyebrow">ALUR</p>
+        <ol class="ps-3 mb-0">
+          <li><b>HRD</b> input calon yang lulus interview.</li>
+          <li><b>Finance</b> isi bank, no. rekening, dan PTKP.</li>
+          <li>Karyawan aktif dan ikut payroll.</li>
+        </ol>
+        {% if role == 'finance' %}
+        <p class="mt-3 mb-0">Klik <b>Lengkapi</b> pada calon yang menunggu.</p>
+        {% endif %}
+      </div>
+    </div>
+    {% endif %}
+  </div>
+
+  <div class="col-lg-8">
+    <div class="card">
+      <div class="table-responsive">
+        <table class="table align-middle mb-0">
+          <thead>
+            <tr>
+              <th>Calon</th>
+              <th>Jabatan</th>
+              <th class="text-end">Gaji pokok</th>
+              <th>Status</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for x in rows %}
+            <tr>
+              <td>
+                <b>{{ x.nama }}</b>
+                <small class="d-block text-muted">{{ x.email }} · oleh {{ x.diajukan_oleh }}</small>
+                {% if x.catatan_interview %}<small class="d-block text-muted fst-italic">“{{ x.catatan_interview }}”</small>{% endif %}
+              </td>
+              <td>
+                {{ x.nama_jabatan }}
+                <small class="d-block text-muted">{{ x.nama_departemen }}</small>
+              </td>
+              <td class="text-end">{{ x.gaji_pokok|rupiah }}</td>
+              <td>
+                {{ status_badge(x.status) }}
+                {% if x.id_karyawan %}<small class="d-block text-muted">{{ x.id_karyawan }}</small>{% endif %}
+              </td>
+              <td class="text-end text-nowrap">
+                {% if x.status == 'menunggu_finance' %}
+                  {% if role == 'finance' %}
+                  <a class="btn btn-sm btn-primary" href="{{ url_for('recruitment', lengkapi=x.id_rekrutmen) }}">Lengkapi</a>
+                  {% endif %}
+                  {% if role == 'hrd' %}
+                  <form class="d-inline" method="post" action="{{ url_for('cancel_recruitment', id_rekrutmen=x.id_rekrutmen) }}"
+                        onsubmit="return confirm('Batalkan rekrutmen {{ x.nama }}?')">
+                    <button class="btn btn-sm btn-outline-danger">Batalkan</button>
+                  </form>
+                  {% endif %}
+                {% endif %}
+              </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="5" class="text-center text-muted py-5">Belum ada data rekrutmen.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
