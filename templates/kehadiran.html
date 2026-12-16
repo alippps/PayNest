@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block isi %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+  <div>
+    <div class="eyebrow">KEHADIRAN</div>
+    <h1>Kehadiran &amp; Lembur</h1>
+  </div>
+  <!-- Pilih bulan -->
+  <form class="d-flex gap-2">
+    <input class="form-control" type="month" name="periode" value="{{ periode }}">
+    <button class="btn btn-outline-primary">Tampilkan</button>
+  </form>
+</div>
+
+<div class="row g-4">
+  <!-- KIRI: form input -->
+  <div class="col-lg-4">
+    <div class="card">
+      <div class="card-header">Input kehadiran {{ periode }}</div>
+      <div class="card-body">
+        <form method="post" action="/kehadiran/simpan">
+          <input type="hidden" name="periode" value="{{ periode }}">
+
+          <label class="form-label">Karyawan</label>
+          <select class="form-select mb-3" name="id_karyawan" required>
+            {% for k in karyawan %}
+            <option value="{{ k.id_karyawan }}">{{ k.nama }}</option>
+            {% endfor %}
+          </select>
+
+          <label class="form-label">Hari kerja</label>
+          <input class="form-control mb-3" type="number" name="hari_kerja" value="22" min="1" max="31" required>
+
+          <label class="form-label">Hari alpha (tidak masuk)</label>
+          <input class="form-control mb-3" type="number" name="hari_alpha" value="0" min="0" required>
+
+          <label class="form-label">Jam lembur</label>
+          <input class="form-control mb-3" type="number" name="jam_lembur" value="0" min="0" required>
+
+          <button class="btn btn-primary w-100">Simpan</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- KANAN: data kehadiran bulan ini -->
+  <div class="col-lg-8">
+    <div class="card">
+      <div class="card-header">Data periode {{ periode }}</div>
+      <table class="table mb-0">
+        <tr><th>Nama</th><th>Hari kerja</th><th>Alpha</th><th>Lembur</th></tr>
+        {% for h in kehadiran %}
+        <tr>
+          <td>{{ h.nama }}</td>
+          <td>{{ h.hari_kerja }} hari</td>
+          <td>{{ h.hari_alpha }} hari</td>
+          <td>{{ h.jam_lembur }} jam</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="4" class="text-center text-muted py-4">Belum ada data.</td></tr>
+        {% endfor %}
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -1,42 +1,16 @@
-# Python cache
+# File yang tidak perlu ikut di-upload ke Git
+
+# Cache Python (dibuat otomatis)
 __pycache__/
-*.py[cod]
-*$py.class
+*.pyc
 
 # Virtual environment
 .venv/
 venv/
-env/
 
-# Environment variables and secrets
-.env
-.env.*
-!.env.example
+# Database lokal (dibuat otomatis saat app.py dijalankan)
+gaji.db
 
-# Local database and backups
-*.db
-*.sqlite
-*.sqlite3
-*.db-journal
-
-# Logs
-*.log
-
-# IDE / OS files
+# Pengaturan editor
 .vscode/
 .idea/
-*.code-workspace
-.DS_Store
-Thumbs.db
-
-# Test and coverage output
-.pytest_cache/
-.coverage
-htmlcov/
-
-__pycache__/
-*.pyc
-gaji.db
-.venv/
-venv/
-.env

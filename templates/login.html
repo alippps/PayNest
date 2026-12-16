@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block isi %}
+<div class="login-wrap">
+  <div class="login-box">
+    <div class="eyebrow">PAYNEST</div>
+    <h1>Masuk</h1>
+
+    <form method="post">
+      <label class="form-label">Username</label>
+      <input class="form-control mb-3" name="username" required>
+
+      <label class="form-label">Password</label>
+      <input class="form-control mb-3" type="password" name="password" required>
+
+      <button class="btn btn-primary w-100">Masuk</button>
+    </form>
+
+    <hr>
+    <small class="text-muted">Akun demo: <b>admin</b> / <b>admin123</b></small>
+  </div>
+</div>
+{% endblock %}

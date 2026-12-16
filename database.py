@@ -1,267 +1,218 @@
 """
-database.py — Lapisan akses data (SQLite).
+database.py - Semua urusan simpan & ambil data (SQLite).
 
-Semua query ada di sini; GUI tidak boleh menulis SQL langsung.
-Keunikan ID karyawan & no. rekening dijaga DUA lapis:
-  1. Cek di Python sebelum INSERT -> pesan error yang ramah.
-  2. Constraint PRIMARY KEY / UNIQUE di database -> jaminan terakhir
-     (tetap aman walau ada bug di kode atau input dari jalur lain).
+app.py tidak menulis SQL sendiri, cukup panggil fungsi-fungsi di sini.
 """
-import re
+import os
 import sqlite3
-from datetime import datetime
-from pathlib import Path
+from datetime import date
 
 from kalkulasi import hitung_gaji
 
-BASE_DIR = Path(__file__).resolve().parent
-DB_PATH = BASE_DIR / "gaji.db"
-SCHEMA_PATH = BASE_DIR / "schema.sql"
-
-RE_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-RE_PERIODE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
-RE_REKENING = re.compile(r"^\d{6,20}$")
+# Lokasi file database & schema = folder yang sama dengan file ini
+FOLDER = os.path.dirname(os.path.abspath(__file__))
+NAMA_DATABASE = os.path.join(FOLDER, "gaji.db")
+FILE_SCHEMA = os.path.join(FOLDER, "schema.sql")
 
 
-class ValidasiError(Exception):
-    """Error yang pesannya aman ditampilkan ke user."""
+def koneksi():
+    """Buka koneksi ke file database."""
+    conn = sqlite3.connect(NAMA_DATABASE)
+    conn.row_factory = sqlite3.Row   # supaya bisa akses kolom pakai nama: row["nama"]
+    # Aktifkan pengecekan REFERENCES di schema.sql (di SQLite defaultnya mati).
+    # Contoh: karyawan tidak bisa disimpan dengan id_departemen yang tidak ada.
+    conn.execute("PRAGMA foreign_keys = ON")
+    return conn
 
 
-class Database:
-    def __init__(self, path=DB_PATH):
-        self.conn = sqlite3.connect(path)
-        self.conn.row_factory = sqlite3.Row
-        self.conn.execute("PRAGMA foreign_keys = ON")
-        self.conn.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
-        self.conn.commit()
+def ambil(sql, data=()):
+    """Jalankan SELECT, kembalikan semua baris hasilnya."""
+    conn = koneksi()
+    hasil = conn.execute(sql, data).fetchall()
+    conn.close()
+    return hasil
 
-    def close(self):
-        self.conn.close()
 
-    # ------------------------------------------------------------- master
-    def list_departemen(self):
-        return self.conn.execute(
-            "SELECT * FROM departemen ORDER BY nama_departemen").fetchall()
+def simpan(sql, data=()):
+    """Jalankan INSERT / UPDATE / DELETE lalu simpan perubahannya."""
+    conn = koneksi()
+    try:
+        conn.execute(sql, data)
+        conn.commit()
+    finally:
+        conn.close()   # tetap ditutup walaupun terjadi error
 
-    def list_jabatan(self):
-        return self.conn.execute(
-            "SELECT * FROM jabatan ORDER BY gaji_pokok").fetchall()
 
-    def list_bank(self):
-        return self.conn.execute(
-            "SELECT * FROM bank ORDER BY kode_bank").fetchall()
+def buat_tabel():
+    """Buat tabel dari schema.sql (kalau belum ada)."""
+    conn = koneksi()
+    with open(FILE_SCHEMA, encoding="utf-8") as f:
+        conn.executescript(f.read())
+    conn.close()
 
-    # ----------------------------------------------------------- karyawan
-    def _id_karyawan_baru(self) -> str:
-        row = self.conn.execute(
-            "SELECT MAX(CAST(substr(id_karyawan, 5) AS INTEGER)) FROM karyawan "
-            "WHERE id_karyawan LIKE 'EMP-%'").fetchone()
-        nomor = (row[0] or 0) + 1
-        return f"EMP-{nomor:04d}"
 
-    @staticmethod
-    def _bersihkan_rekening(no_rek: str) -> str:
-        # user sering ngetik pakai spasi / strip: "123-456 789" -> "123456789"
-        return re.sub(r"[\s\-.]", "", no_rek or "")
+def isi_data_contoh():
+    """Isi 3 karyawan + kehadiran bulan ini, supaya aplikasi tidak kosong
+    saat pertama kali dibuka. Kalau sudah ada karyawan, tidak melakukan apa-apa."""
+    if semua_karyawan():
+        return
 
-    def _validasi_karyawan(self, d: dict, id_lama: str | None = None) -> dict:
-        d = {k: (v.strip() if isinstance(v, str) else v) for k, v in d.items()}
-        d["no_rekening"] = self._bersihkan_rekening(d.get("no_rekening", ""))
-        d["email"] = (d.get("email") or "").lower()
+    #               nama            dept  jabatan  bank      no rekening
+    tambah_karyawan("Budi Santoso",   1,     1,    "BCA",     "1234567890")
+    tambah_karyawan("Siti Aminah",    2,     2,    "BRI",     "2233445566")
+    tambah_karyawan("Andi Wijaya",    3,     3,    "Mandiri", "9988776655")
 
-        wajib = ["nama", "email", "id_departemen", "id_jabatan", "kode_bank",
-                 "no_rekening", "nama_pemilik_rekening", "status_ptkp", "tanggal_masuk"]
-        kosong = [f for f in wajib if not d.get(f)]
-        if kosong:
-            raise ValidasiError("Field wajib belum diisi: " + ", ".join(kosong))
-        if not RE_EMAIL.match(d["email"]):
-            raise ValidasiError("Format email tidak valid.")
-        if not RE_REKENING.match(d["no_rekening"]):
-            raise ValidasiError("No. rekening harus angka 6–20 digit.")
-        try:
-            datetime.strptime(d["tanggal_masuk"], "%Y-%m-%d")
-        except ValueError:
-            raise ValidasiError("Tanggal masuk harus format YYYY-MM-DD.")
+    bulan_ini = date.today().strftime("%Y-%m")
+    #                id  periode    kerja  alpha  lembur (jam)
+    simpan_kehadiran(1, bulan_ini,   22,     1,     4)
+    simpan_kehadiran(2, bulan_ini,   22,     0,     0)
+    simpan_kehadiran(3, bulan_ini,   22,     0,    10)
+    print("Data contoh diisi untuk periode", bulan_ini)
 
-        # --- cek keunikan (pesan ramah); id_lama dikecualikan saat edit
-        dup = self.conn.execute(
-            "SELECT id_karyawan, nama FROM karyawan "
-            "WHERE kode_bank = ? AND no_rekening = ? AND id_karyawan IS NOT ?",
-            (d["kode_bank"], d["no_rekening"], id_lama)).fetchone()
-        if dup:
-            raise ValidasiError(
-                f"No. rekening {d['kode_bank']} {d['no_rekening']} sudah dipakai "
-                f"oleh {dup['id_karyawan']} ({dup['nama']}).")
-        dup = self.conn.execute(
-            "SELECT id_karyawan FROM karyawan WHERE email = ? AND id_karyawan IS NOT ?",
-            (d["email"], id_lama)).fetchone()
-        if dup:
-            raise ValidasiError(f"Email sudah dipakai oleh {dup['id_karyawan']}.")
-        return d
 
-    def tambah_karyawan(self, data: dict) -> str:
-        d = self._validasi_karyawan(data)
-        try:
-            with self.conn:                       # transaksi: commit / rollback otomatis
-                id_baru = self._id_karyawan_baru()
-                self.conn.execute(
-                    """INSERT INTO karyawan (id_karyawan, nama, email, id_departemen,
-                           id_jabatan, kode_bank, no_rekening, nama_pemilik_rekening,
-                           status_ptkp, tanggal_masuk)
-                       VALUES (?,?,?,?,?,?,?,?,?,?)""",
-                    (id_baru, d["nama"], d["email"], d["id_departemen"], d["id_jabatan"],
-                     d["kode_bank"], d["no_rekening"], d["nama_pemilik_rekening"],
-                     d["status_ptkp"], d["tanggal_masuk"]))
-            return id_baru
-        except sqlite3.IntegrityError as e:
-            raise ValidasiError(f"Data ditolak database (duplikat/tidak valid): {e}")
+# ------------------------------------------------------------ master data
+def semua_departemen():
+    return ambil("SELECT * FROM departemen ORDER BY nama_departemen")
 
-    def update_karyawan(self, id_karyawan: str, data: dict):
-        d = self._validasi_karyawan(data, id_lama=id_karyawan)
-        try:
-            with self.conn:
-                self.conn.execute(
-                    """UPDATE karyawan SET nama=?, email=?, id_departemen=?, id_jabatan=?,
-                           kode_bank=?, no_rekening=?, nama_pemilik_rekening=?,
-                           status_ptkp=?, tanggal_masuk=?
-                       WHERE id_karyawan=?""",
-                    (d["nama"], d["email"], d["id_departemen"], d["id_jabatan"],
-                     d["kode_bank"], d["no_rekening"], d["nama_pemilik_rekening"],
-                     d["status_ptkp"], d["tanggal_masuk"], id_karyawan))
-        except sqlite3.IntegrityError as e:
-            raise ValidasiError(f"Data ditolak database (duplikat/tidak valid): {e}")
 
-    def set_status_aktif(self, id_karyawan: str, aktif: bool):
-        # Karyawan TIDAK dihapus fisik: riwayat slip gajinya harus tetap ada.
-        with self.conn:
-            self.conn.execute("UPDATE karyawan SET status_aktif=? WHERE id_karyawan=?",
-                              (1 if aktif else 0, id_karyawan))
+def semua_jabatan():
+    return ambil("SELECT * FROM jabatan ORDER BY gaji_pokok")
 
-    def list_karyawan(self, cari: str = "", hanya_aktif: bool = False):
-        sql = """SELECT k.*, d.nama_departemen, j.nama_jabatan
-                 FROM karyawan k
-                 JOIN departemen d ON d.id_departemen = k.id_departemen
-                 JOIN jabatan j    ON j.id_jabatan    = k.id_jabatan
-                 WHERE (k.id_karyawan LIKE ? OR k.nama LIKE ? OR k.no_rekening LIKE ?)"""
-        if hanya_aktif:
-            sql += " AND k.status_aktif = 1"
-        pola = f"%{cari.strip()}%"
-        return self.conn.execute(sql + " ORDER BY k.id_karyawan",
-                                 (pola, pola, pola)).fetchall()
 
-    def get_karyawan(self, id_karyawan: str):
-        return self.conn.execute(
-            """SELECT k.*, j.gaji_pokok, j.tunjangan_jabatan, j.nama_jabatan,
-                      d.nama_departemen
-               FROM karyawan k
-               JOIN jabatan j ON j.id_jabatan = k.id_jabatan
-               JOIN departemen d ON d.id_departemen = k.id_departemen
-               WHERE k.id_karyawan = ?""", (id_karyawan,)).fetchone()
+# ---------------------------------------------------------------- karyawan
+def semua_karyawan():
+    return ambil("""
+        SELECT karyawan.*, departemen.nama_departemen, jabatan.nama_jabatan
+        FROM karyawan
+        JOIN departemen ON departemen.id_departemen = karyawan.id_departemen
+        JOIN jabatan    ON jabatan.id_jabatan       = karyawan.id_jabatan
+        ORDER BY karyawan.id_karyawan
+    """)
 
-    # ---------------------------------------------------------- kehadiran
-    def simpan_kehadiran(self, id_karyawan, periode, hari_kerja, hari_alpha,
-                         hari_lembur, jam_lembur):
-        if not RE_PERIODE.match(periode or ""):
-            raise ValidasiError("Periode harus format YYYY-MM, contoh 2026-11.")
-        if not self.get_karyawan(id_karyawan):
-            raise ValidasiError("Karyawan tidak ditemukan.")
-        if self.conn.execute("SELECT 1 FROM penggajian WHERE id_karyawan=? AND periode=?",
-                             (id_karyawan, periode)).fetchone():
-            raise ValidasiError("Gaji periode ini sudah diproses; kehadiran dikunci.")
-        if not 1 <= hari_kerja <= 31:
-            raise ValidasiError("Hari kerja harus 1–31.")
-        if not 0 <= hari_alpha <= hari_kerja:
-            raise ValidasiError("Hari alpha harus 0 s.d. hari kerja.")
-        if hari_lembur < 0 or jam_lembur < 0:
-            raise ValidasiError("Lembur tidak boleh negatif.")
-        if jam_lembur and jam_lembur < hari_lembur:
-            raise ValidasiError("Jam lembur harus >= hari lembur.")
-        if hari_lembur and not jam_lembur:
-            raise ValidasiError("Hari lembur diisi tapi jam lembur 0.")
-        with self.conn:
-            self.conn.execute(
-                """INSERT INTO kehadiran (id_karyawan, periode, hari_kerja, hari_alpha,
-                                          hari_lembur, jam_lembur)
-                   VALUES (?,?,?,?,?,?)
-                   ON CONFLICT(id_karyawan, periode) DO UPDATE SET
-                       hari_kerja=excluded.hari_kerja, hari_alpha=excluded.hari_alpha,
-                       hari_lembur=excluded.hari_lembur, jam_lembur=excluded.jam_lembur""",
-                (id_karyawan, periode, hari_kerja, hari_alpha, hari_lembur, jam_lembur))
 
-    def list_kehadiran(self, periode: str):
-        return self.conn.execute(
-            """SELECT h.*, k.nama,
-                      EXISTS(SELECT 1 FROM penggajian p
-                             WHERE p.id_kehadiran = h.id_kehadiran) AS sudah_diproses
-               FROM kehadiran h JOIN karyawan k ON k.id_karyawan = h.id_karyawan
-               WHERE h.periode = ? ORDER BY h.id_karyawan""", (periode,)).fetchall()
+def karyawan_aktif():
+    return ambil("SELECT * FROM karyawan WHERE aktif = 1 ORDER BY nama")
 
-    # --------------------------------------------------------- penggajian
-    def proses_gaji(self, periode: str) -> dict:
-        """
-        Hitung & simpan slip untuk semua karyawan aktif yang:
-          - sudah punya data kehadiran di periode tsb, dan
-          - belum punya slip di periode tsb.
-        Semua dalam SATU transaksi: gagal satu -> batal semua.
-        """
-        if not RE_PERIODE.match(periode or ""):
-            raise ValidasiError("Periode harus format YYYY-MM, contoh 2026-11.")
 
-        kandidat = self.conn.execute(
-            """SELECT k.id_karyawan, k.nama, k.status_ptkp, k.kode_bank, k.no_rekening,
-                      j.gaji_pokok, j.tunjangan_jabatan, h.*
-               FROM karyawan k
-               JOIN jabatan j   ON j.id_jabatan = k.id_jabatan
-               JOIN kehadiran h ON h.id_karyawan = k.id_karyawan AND h.periode = ?
-               WHERE k.status_aktif = 1
-                 AND NOT EXISTS (SELECT 1 FROM penggajian p
-                                 WHERE p.id_karyawan = k.id_karyawan AND p.periode = ?)""",
-            (periode, periode)).fetchall()
+def cari_karyawan(id_karyawan):
+    hasil = ambil("SELECT * FROM karyawan WHERE id_karyawan = ?", (id_karyawan,))
+    return hasil[0] if hasil else None
 
-        tanpa_kehadiran = [r["id_karyawan"] for r in self.conn.execute(
-            """SELECT id_karyawan FROM karyawan k WHERE status_aktif = 1
-               AND NOT EXISTS (SELECT 1 FROM kehadiran h
-                               WHERE h.id_karyawan = k.id_karyawan AND h.periode = ?)""",
-            (periode,))]
 
-        diproses = []
-        with self.conn:
-            for r in kandidat:
-                h = hitung_gaji(r["gaji_pokok"], r["tunjangan_jabatan"], r["hari_kerja"],
-                                r["hari_alpha"], r["hari_lembur"], r["jam_lembur"],
-                                r["status_ptkp"])
-                self.conn.execute(
-                    """INSERT INTO penggajian (id_karyawan, id_kehadiran, periode,
-                           gaji_pokok, tunjangan_jabatan, uang_lembur, gaji_kotor,
-                           potongan_alpha, bpjs_kesehatan, bpjs_jht, bpjs_jp, pph21,
-                           total_potongan, gaji_bersih, kode_bank, no_rekening)
-                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                    (r["id_karyawan"], r["id_kehadiran"], periode, h.gaji_pokok,
-                     h.tunjangan_jabatan, h.uang_lembur, h.gaji_kotor, h.potongan_alpha,
-                     h.bpjs_kesehatan, h.bpjs_jht, h.bpjs_jp, h.pph21,
-                     h.total_potongan, h.gaji_bersih, r["kode_bank"], r["no_rekening"]))
-                diproses.append(r["id_karyawan"])
-        return {"diproses": diproses, "tanpa_kehadiran": tanpa_kehadiran}
+def tambah_karyawan(nama, id_departemen, id_jabatan, bank, no_rekening):
+    simpan("""
+        INSERT INTO karyawan (nama, id_departemen, id_jabatan, bank, no_rekening)
+        VALUES (?, ?, ?, ?, ?)
+    """, (nama, id_departemen, id_jabatan, bank, no_rekening))
 
-    def list_penggajian(self, periode: str):
-        return self.conn.execute(
-            """SELECT p.*, k.nama FROM penggajian p
-               JOIN karyawan k ON k.id_karyawan = p.id_karyawan
-               WHERE p.periode = ? ORDER BY p.id_karyawan""", (periode,)).fetchall()
 
-    def get_slip(self, id_slip: int):
-        return self.conn.execute(
-            """SELECT p.*, k.nama, k.nama_pemilik_rekening, j.nama_jabatan,
-                      d.nama_departemen, h.hari_kerja, h.hari_alpha,
-                      h.hari_lembur, h.jam_lembur
-               FROM penggajian p
-               JOIN karyawan k   ON k.id_karyawan = p.id_karyawan
-               JOIN jabatan j    ON j.id_jabatan = k.id_jabatan
-               JOIN departemen d ON d.id_departemen = k.id_departemen
-               JOIN kehadiran h  ON h.id_kehadiran = p.id_kehadiran
-               WHERE p.id_slip = ?""", (id_slip,)).fetchone()
+def ubah_karyawan(id_karyawan, nama, id_departemen, id_jabatan, bank, no_rekening):
+    simpan("""
+        UPDATE karyawan
+        SET nama = ?, id_departemen = ?, id_jabatan = ?, bank = ?, no_rekening = ?
+        WHERE id_karyawan = ?
+    """, (nama, id_departemen, id_jabatan, bank, no_rekening, id_karyawan))
 
-    def batalkan_gaji(self, id_slip: int):
-        """Hapus slip supaya bisa dihitung ulang (mis. salah input kehadiran)."""
-        with self.conn:
-            self.conn.execute("DELETE FROM penggajian WHERE id_slip = ?", (id_slip,))
+
+def ganti_status_karyawan(id_karyawan):
+    """Aktif -> nonaktif, nonaktif -> aktif.
+    Karyawan tidak dihapus supaya riwayat slip gajinya tetap ada."""
+    simpan("UPDATE karyawan SET aktif = 1 - aktif WHERE id_karyawan = ?", (id_karyawan,))
+
+
+# --------------------------------------------------------------- kehadiran
+def kehadiran_periode(periode):
+    return ambil("""
+        SELECT kehadiran.*, karyawan.nama
+        FROM kehadiran
+        JOIN karyawan ON karyawan.id_karyawan = kehadiran.id_karyawan
+        WHERE periode = ?
+        ORDER BY karyawan.nama
+    """, (periode,))
+
+
+def simpan_kehadiran(id_karyawan, periode, hari_kerja, hari_alpha, jam_lembur):
+    # "UPSERT": kalau data bulan itu belum ada -> INSERT,
+    # kalau sudah ada (bentrok dengan UNIQUE) -> UPDATE angkanya.
+    # Cukup 1 perintah, jadi tidak ada kemungkinan data lama terhapus tapi yang baru gagal masuk.
+    simpan("""
+        INSERT INTO kehadiran (id_karyawan, periode, hari_kerja, hari_alpha, jam_lembur)
+        VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT (id_karyawan, periode) DO UPDATE SET
+            hari_kerja = excluded.hari_kerja,
+            hari_alpha = excluded.hari_alpha,
+            jam_lembur = excluded.jam_lembur
+    """, (id_karyawan, periode, hari_kerja, hari_alpha, jam_lembur))
+
+
+def sudah_digaji(id_karyawan, periode):
+    hasil = ambil("SELECT 1 FROM penggajian WHERE id_karyawan = ? AND periode = ?",
+                  (id_karyawan, periode))
+    return len(hasil) > 0
+
+
+# -------------------------------------------------------------- penggajian
+def slip_periode(periode):
+    return ambil("""
+        SELECT penggajian.*, karyawan.nama, karyawan.bank, karyawan.no_rekening
+        FROM penggajian
+        JOIN karyawan ON karyawan.id_karyawan = penggajian.id_karyawan
+        WHERE periode = ?
+        ORDER BY karyawan.nama
+    """, (periode,))
+
+
+def cari_slip(id_slip):
+    hasil = ambil("""
+        SELECT penggajian.*, karyawan.nama, karyawan.bank, karyawan.no_rekening,
+               jabatan.nama_jabatan, departemen.nama_departemen,
+               kehadiran.hari_kerja, kehadiran.hari_alpha, kehadiran.jam_lembur
+        FROM penggajian
+        JOIN karyawan   ON karyawan.id_karyawan     = penggajian.id_karyawan
+        JOIN jabatan    ON jabatan.id_jabatan       = karyawan.id_jabatan
+        JOIN departemen ON departemen.id_departemen = karyawan.id_departemen
+        JOIN kehadiran  ON kehadiran.id_karyawan    = penggajian.id_karyawan
+                       AND kehadiran.periode        = penggajian.periode
+        WHERE id_slip = ?
+    """, (id_slip,))
+    return hasil[0] if hasil else None
+
+
+def proses_gaji(periode):
+    """Buat slip gaji untuk semua karyawan aktif yang sudah isi kehadiran
+    dan belum digaji di periode ini. Hasilnya: jumlah slip yang dibuat.
+
+    Semua slip disimpan dalam 1 TRANSAKSI: kalau satu saja gagal,
+    semuanya dibatalkan. Jadi tidak ada bulan yang "setengah digaji"."""
+    conn = koneksi()
+    try:
+        with conn:   # transaksi: selesai tanpa error -> commit, ada error -> rollback semua
+            daftar = conn.execute("""
+                SELECT karyawan.id_karyawan, jabatan.gaji_pokok, jabatan.tunjangan,
+                       kehadiran.hari_kerja, kehadiran.hari_alpha, kehadiran.jam_lembur
+                FROM karyawan
+                JOIN jabatan   ON jabatan.id_jabatan    = karyawan.id_jabatan
+                JOIN kehadiran ON kehadiran.id_karyawan = karyawan.id_karyawan
+                WHERE karyawan.aktif = 1 AND kehadiran.periode = ?
+                  AND NOT EXISTS (SELECT 1 FROM penggajian       -- lewati yang sudah digaji
+                                  WHERE penggajian.id_karyawan = karyawan.id_karyawan
+                                    AND penggajian.periode = kehadiran.periode)
+            """, (periode,)).fetchall()
+
+            for k in daftar:
+                gaji = hitung_gaji(k["gaji_pokok"], k["tunjangan"],
+                                   k["hari_kerja"], k["hari_alpha"], k["jam_lembur"])
+                conn.execute("""
+                    INSERT INTO penggajian (id_karyawan, periode, gaji_pokok, tunjangan,
+                        uang_lembur, potongan_alpha, bpjs, pph21, gaji_bersih)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, (k["id_karyawan"], periode, gaji["gaji_pokok"], gaji["tunjangan"],
+                      gaji["uang_lembur"], gaji["potongan_alpha"], gaji["bpjs"],
+                      gaji["pph21"], gaji["gaji_bersih"]))
+    finally:
+        conn.close()
+    return len(daftar)
+
+
+def batalkan_slip(id_slip):
+    simpan("DELETE FROM penggajian WHERE id_slip = ?", (id_slip,))

@@ -1,47 +1,87 @@
-# Program Perhitungan Gaji Karyawan
+# PayNest: Aplikasi Penggajian Karyawan
 
-PayNest — aplikasi payroll berbasis Flask + Jinja2 + Bootstrap + SQLite.
-Versi desktop Tkinter tetap tersedia lewat `app.py`.
+Aplikasi web sederhana untuk menghitung gaji karyawan.
+Dibuat dengan **Python (Flask)**, **SQLite** sebagai database, dan **Bootstrap** untuk tampilan.
 
 ## Cara menjalankan
 
 ```bash
-cd gaji
+pip install flask
 python app.py
 ```
 
-File `gaji.db` otomatis dibuat saat pertama kali jalan, lengkap dengan data awal
-departemen, jabatan, dan bank.
+Buka **http://127.0.0.1:5000**, lalu login dengan username `admin` dan password `admin123`.
 
-> Kalau muncul `No module named 'tkinter'` di Linux: `sudo apt install python3-tk`.
-> Di Windows/macOS (installer python.org) Tkinter sudah ikut.
+Saat pertama kali dijalankan, file database `gaji.db` dibuat otomatis dan diisi 3 karyawan contoh.
+Mau mulai dari nol? Hapus `gaji.db`, lalu jalankan `python app.py` lagi.
+
+## Isi folder
+
+| File | Gunanya |
+|---|---|
+| `app.py` | Daftar halaman web (rute). Menghubungkan URL, data, dan HTML |
+| `database.py` | Fungsi untuk simpan & ambil data dari database |
+| `kalkulasi.py` | Rumus hitung gaji |
+| `schema.sql` | Struktur tabel database + data awal |
+| `templates/` | File HTML untuk tiap halaman |
+| `static/style.css` | Desain tampilan |
+
+## Mulai baca dari mana?
+
+Kalau baru belajar, baca kodenya dengan urutan ini:
+
+1. **`kalkulasi.py`**: paling gampang, isinya cuma rumus. Coba jalankan `python kalkulasi.py`.
+2. **`schema.sql`**: lihat tabel apa saja yang ada di database.
+3. **`database.py`**: lihat bagaimana data disimpan dan diambil pakai SQL.
+4. **`app.py`**: lihat bagaimana tiap alamat (URL) memanggil fungsi database lalu menampilkan HTML.
+5. **`templates/`**: lihat bagaimana data ditampilkan di HTML pakai `{{ ... }}` dan `{% for %}`.
+
+## Cara kerja (alur)
+
+```
+Browser buka /karyawan
+      ↓
+app.py  → fungsi karyawan()
+      ↓
+database.py → ambil data dari gaji.db
+      ↓
+templates/karyawan.html → ditampilkan ke browser
+```
 
 ## Alur pemakaian
 
-1. **Data Karyawan**: isi form, klik *Simpan Baru* → ID dibuat otomatis (EMP-0001).
-   No. rekening yang sudah dipakai di bank yang sama akan ditolak.
-2. **Kehadiran & Lembur**: pilih periode (YYYY-MM) dan karyawan, isi hari kerja,
-   hari alpha, hari lembur, jam lembur → *Simpan Kehadiran*.
-3. **Proses Gaji & Slip**: isi periode → *Proses Gaji*. Klik dua kali baris untuk
-   lihat slip. *Export CSV* untuk daftar transfer ke bank.
+1. **Master**: lihat daftar departemen dan jabatan (jabatan menentukan gaji pokok + tunjangan).
+2. **Karyawan**: tambah karyawan, pilih departemen, jabatan, dan rekening bank.
+3. **Kehadiran**: isi hari kerja, hari alpha, dan jam lembur per bulan.
+4. **Penggajian**: klik *Proses gaji* → slip dibuat otomatis → *Lihat slip* / *Export CSV*.
 
-## Struktur file
+## Rumus gaji (`kalkulasi.py`)
 
-| File | Isi |
-|---|---|
-| `app.py` | GUI (3 tab) |
-| `database.py` | Semua query SQL, validasi, cek keunikan |
-| `kalkulasi.py` | Rumus gaji (lembur, alpha, BPJS, PPh 21) |
-| `schema.sql` | Struktur tabel + constraint + data awal |
+```
+gaji tetap     = gaji pokok + tunjangan
+uang lembur    = jam lembur × (gaji tetap ÷ 173) × 1,5
+potongan alpha = hari alpha × (gaji pokok ÷ hari kerja)
+penghasilan    = gaji tetap + uang lembur − potongan alpha
+BPJS           = 3% × gaji tetap
+PPh 21         = 5% × penghasilan
+GAJI BERSIH    = penghasilan − BPJS − PPh 21
+```
 
-## Keunikan data
+Contoh: Staff (pokok Rp5.000.000 + tunjangan Rp500.000), 22 hari kerja, 1 hari alpha, 4 jam lembur.
+Hasilnya bisa dicek dengan `python kalkulasi.py`.
 
-- `id_karyawan` → PRIMARY KEY, dibuat otomatis.
-- `UNIQUE(kode_bank, no_rekening)` → satu rekening di satu bank hanya untuk satu karyawan.
-  Mau unik global (tanpa melihat bank)? Ganti jadi `no_rekening TEXT NOT NULL UNIQUE`
-  di `schema.sql`, lalu hapus `gaji.db` supaya dibuat ulang.
-- `email` → UNIQUE.
-- `UNIQUE(id_karyawan, periode)` di tabel penggajian → gaji tidak bisa diproses dua kali.
+> Tarif BPJS dan PPh 21 disederhanakan untuk tugas kuliah, bukan aturan resmi.
 
-Tarif BPJS/PPh 21 ada di bagian atas `kalkulasi.py` sebagai konstanta; PPh 21 memakai
-metode disetahunkan (sederhana), bukan TER. Cek ulang sebelum dipakai untuk gaji sungguhan.
+## Aturan data
+
+- 1 nomor rekening hanya boleh dipakai 1 karyawan (`UNIQUE` di database).
+- 1 karyawan hanya punya 1 data kehadiran & 1 slip per bulan.
+- Kehadiran dikunci kalau gaji bulan itu sudah diproses (batalkan slip dulu untuk mengubah).
+- Karyawan tidak dihapus, hanya dinonaktifkan, supaya riwayat slipnya tetap ada.
+
+## Latihan (coba ubah sendiri)
+
+1. Ganti tarif BPJS jadi 4% di `kalkulasi.py`, lalu proses ulang gaji. Apa yang berubah di slip?
+2. Tambah jabatan baru "Direktur" di bagian *Data awal* `schema.sql`, lalu jalankan ulang `python app.py` dan cek halaman Master.
+3. Tambah bank "CIMB" ke `DAFTAR_BANK` di `app.py`.
+4. Tambah satu kotak angka baru di `templates/dashboard.html`, misalnya "Rata-rata gaji".

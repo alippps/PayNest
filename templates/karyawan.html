@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block isi %}
+<div class="eyebrow">KARYAWAN</div>
+<h1>Data Karyawan</h1>
+
+<div class="row g-4">
+  <!-- KIRI: form tambah / edit -->
+  <div class="col-lg-4">
+    <div class="card">
+      <div class="card-header">{{ "Edit karyawan" if edit else "Tambah karyawan" }}</div>
+      <div class="card-body">
+        <form method="post" action="/karyawan/simpan">
+          <!-- id hanya terisi saat edit -->
+          <input type="hidden" name="id_karyawan" value="{{ edit.id_karyawan if edit }}">
+
+          <label class="form-label">Nama</label>
+          <input class="form-control mb-3" name="nama" value="{{ edit.nama if edit }}" required>
+
+          <label class="form-label">Departemen</label>
+          <select class="form-select mb-3" name="id_departemen">
+            {% for d in departemen %}
+            <option value="{{ d.id_departemen }}"
+              {% if edit and edit.id_departemen == d.id_departemen %}selected{% endif %}>
+              {{ d.nama_departemen }}
+            </option>
+            {% endfor %}
+          </select>
+
+          <label class="form-label">Jabatan</label>
+          <select class="form-select mb-3" name="id_jabatan">
+            {% for j in jabatan %}
+            <option value="{{ j.id_jabatan }}"
+              {% if edit and edit.id_jabatan == j.id_jabatan %}selected{% endif %}>
+              {{ j.nama_jabatan }}
+            </option>
+            {% endfor %}
+          </select>
+
+          <label class="form-label">Bank</label>
+          <select class="form-select mb-3" name="bank">
+            {% for b in daftar_bank %}
+            <option {% if edit and edit.bank == b %}selected{% endif %}>{{ b }}</option>
+            {% endfor %}
+          </select>
+
+          <label class="form-label">No. rekening</label>
+          <input class="form-control mb-3" name="no_rekening" value="{{ edit.no_rekening if edit }}"
+                 pattern="[0-9]{6,20}" title="Angka 6-20 digit" required>
+
+          <button class="btn btn-primary w-100">Simpan</button>
+          {% if edit %}<a class="btn btn-link w-100" href="/karyawan">Batal edit</a>{% endif %}
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- KANAN: daftar karyawan -->
+  <div class="col-lg-8">
+    <div class="card">
+      <div class="card-header">Daftar karyawan ({{ karyawan|length }})</div>
+      <table class="table align-middle mb-0">
+        <tr><th>ID</th><th>Nama</th><th>Departemen</th><th>Jabatan</th><th>Status</th><th></th></tr>
+        {% for k in karyawan %}
+        <tr>
+          <td>{{ k.id_karyawan }}</td>
+          <td><b>{{ k.nama }}</b><small class="d-block text-muted">{{ k.bank }} {{ k.no_rekening }}</small></td>
+          <td>{{ k.nama_departemen }}</td>
+          <td>{{ k.nama_jabatan }}</td>
+          <td>
+            {% if k.aktif %}<span class="badge text-bg-success">Aktif</span>
+            {% else %}<span class="badge text-bg-secondary">Nonaktif</span>{% endif %}
+          </td>
+          <td class="text-end">
+            <a class="btn btn-sm btn-outline-primary" href="/karyawan?edit={{ k.id_karyawan }}">Edit</a>
+            <form class="d-inline" method="post" action="/karyawan/{{ k.id_karyawan }}/status">
+              <button class="btn btn-sm btn-outline-secondary">{{ "Nonaktifkan" if k.aktif else "Aktifkan" }}</button>
+            </form>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6" class="text-center text-muted py-4">Belum ada karyawan.</td></tr>
+        {% endfor %}
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}

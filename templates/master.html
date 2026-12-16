@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block isi %}
+<div class="eyebrow">MASTER DATA</div>
+<h1>Departemen &amp; Jabatan</h1>
+<p class="text-muted">Data dasar yang dipakai saat menambah karyawan.</p>
+
+<div class="row g-4">
+  <!-- Tabel departemen -->
+  <div class="col-lg-4">
+    <div class="card">
+      <div class="card-header">Departemen (unit kerja)</div>
+      <table class="table mb-0">
+        <tr><th>No</th><th>Nama</th></tr>
+        {% for d in departemen %}
+        <tr><td>{{ loop.index }}</td><td>{{ d.nama_departemen }}</td></tr>
+        {% endfor %}
+      </table>
+    </div>
+  </div>
+
+  <!-- Tabel jabatan -->
+  <div class="col-lg-8">
+    <div class="card">
+      <div class="card-header">Jabatan (menentukan gaji)</div>
+      <table class="table mb-0">
+        <tr>
+          <th>Jabatan</th>
+          <th class="text-end">Gaji pokok</th>
+          <th class="text-end">Tunjangan</th>
+          <th class="text-end">Total</th>
+        </tr>
+        {% for j in jabatan %}
+        <tr>
+          <td>{{ j.nama_jabatan }}</td>
+          <td class="text-end">{{ j.gaji_pokok|rupiah }}</td>
+          <td class="text-end">{{ j.tunjangan|rupiah }}</td>
+          <td class="text-end fw-bold">{{ (j.gaji_pokok + j.tunjangan)|rupiah }}</td>
+        </tr>
+        {% endfor %}
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}
