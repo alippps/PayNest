@@ -133,8 +133,24 @@ def simpan_karyawan():
 
 @app.route("/karyawan/<int:id_karyawan>/status", methods=["POST"])
 def status_karyawan(id_karyawan):
+    """Tombol Nonaktifkan/Aktifkan = SOFT DELETE (data masih ada, bisa dikembalikan)."""
     db.ganti_status_karyawan(id_karyawan)
     flash("Status karyawan diubah.", "success")
+    return redirect("/karyawan")
+
+
+@app.route("/karyawan/<int:id_karyawan>/hapus", methods=["POST"])
+def hapus_karyawan(id_karyawan):
+    """Tombol Hapus = HARD DELETE (data hilang permanen, beserta kehadiran & slipnya).
+    Harus dinonaktifkan dulu, supaya karyawan aktif tidak terhapus karena salah klik."""
+    karyawan = db.cari_karyawan(id_karyawan)
+    if karyawan is None:
+        flash("Karyawan tidak ditemukan.", "danger")
+    elif karyawan["aktif"]:
+        flash("Nonaktifkan karyawan dulu sebelum menghapus.", "danger")
+    else:
+        db.hapus_karyawan(id_karyawan)
+        flash(f"Karyawan {karyawan['nama']} dihapus permanen.", "success")
     return redirect("/karyawan")
 
 
@@ -199,7 +215,15 @@ def proses_gaji():
 
     try:
         jumlah = db.proses_gaji(periode)
-        flash(f"{jumlah} slip gaji berhasil dibuat.", "success")
+        if jumlah > 0:
+            flash(f"{jumlah} slip gaji berhasil dibuat.", "success")
+        # Tidak ada slip baru -> beri tahu alasannya, supaya user tahu harus apa
+        elif not db.kehadiran_periode(periode):
+            flash(f"Tidak ada gaji yang diproses: kehadiran periode {periode} belum diisi. "
+                  "Isi dulu di menu Kehadiran.", "warning")
+        else:
+            flash(f"Tidak ada gaji yang diproses: semua gaji periode {periode} "
+                  "sudah diproses sebelumnya.", "info")
     except sqlite3.IntegrityError:
         # Misalnya tombol "Proses gaji" terklik 2x bersamaan.
         # Berkat transaksi, tidak ada slip yang tersimpan setengah-setengah.

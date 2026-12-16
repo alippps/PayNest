@@ -82,7 +82,11 @@ def semua_jabatan():
 # ---------------------------------------------------------------- karyawan
 def semua_karyawan():
     return ambil("""
-        SELECT karyawan.*, departemen.nama_departemen, jabatan.nama_jabatan
+        SELECT karyawan.*, departemen.nama_departemen, jabatan.nama_jabatan,
+               -- 1 kalau karyawan ini sudah punya data kehadiran
+               -- (dipakai untuk pesan konfirmasi tombol Hapus)
+               EXISTS (SELECT 1 FROM kehadiran
+                       WHERE kehadiran.id_karyawan = karyawan.id_karyawan) AS punya_riwayat
         FROM karyawan
         JOIN departemen ON departemen.id_departemen = karyawan.id_departemen
         JOIN jabatan    ON jabatan.id_jabatan       = karyawan.id_jabatan
@@ -115,9 +119,27 @@ def ubah_karyawan(id_karyawan, nama, id_departemen, id_jabatan, bank, no_rekenin
 
 
 def ganti_status_karyawan(id_karyawan):
-    """Aktif -> nonaktif, nonaktif -> aktif.
-    Karyawan tidak dihapus supaya riwayat slip gajinya tetap ada."""
+    """SOFT DELETE: aktif -> nonaktif, nonaktif -> aktif.
+    Datanya masih ada dan bisa diaktifkan lagi, riwayat gajinya juga tetap ada."""
     simpan("UPDATE karyawan SET aktif = 1 - aktif WHERE id_karyawan = ?", (id_karyawan,))
+
+
+def hapus_karyawan(id_karyawan):
+    """HARD DELETE: hapus permanen karyawan BESERTA kehadiran & slip gajinya.
+
+    Kenapa riwayatnya ikut dihapus? Tabel kehadiran & penggajian terhubung ke
+    karyawan (REFERENCES / foreign key). Database menolak menghapus karyawan
+    selama masih ada data yang menunjuk ke dia, jadi "anak"-nya dihapus dulu.
+
+    Semua dijalankan dalam 1 TRANSAKSI: kalau satu langkah gagal, semua batal."""
+    conn = koneksi()
+    try:
+        with conn:   # transaksi: selesai tanpa error -> commit, ada error -> rollback semua
+            conn.execute("DELETE FROM penggajian WHERE id_karyawan = ?", (id_karyawan,))
+            conn.execute("DELETE FROM kehadiran  WHERE id_karyawan = ?", (id_karyawan,))
+            conn.execute("DELETE FROM karyawan   WHERE id_karyawan = ?", (id_karyawan,))
+    finally:
+        conn.close()
 
 
 # --------------------------------------------------------------- kehadiran

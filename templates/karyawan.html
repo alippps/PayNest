@@ -75,6 +75,13 @@
             <form class="d-inline" method="post" action="/karyawan/{{ k.id_karyawan }}/status">
               <button class="btn btn-sm btn-outline-secondary">{{ "Nonaktifkan" if k.aktif else "Aktifkan" }}</button>
             </form>
+            <!-- Nonaktifkan = SOFT DELETE, Hapus = HARD DELETE.
+                 Tombol Hapus hanya muncul untuk karyawan NONAKTIF (nonaktifkan dulu, baru bisa dihapus). -->
+            {% if not k.aktif %}
+            <!-- Tombol ini belum menghapus apa-apa, cuma membuka kotak konfirmasi (modal) di bawah -->
+            <button class="btn btn-sm btn-outline-danger"
+                    data-bs-toggle="modal" data-bs-target="#hapus-{{ k.id_karyawan }}">Hapus</button>
+            {% endif %}
           </td>
         </tr>
         {% else %}
@@ -84,4 +91,39 @@
     </div>
   </div>
 </div>
+
+<!-- KOTAK KONFIRMASI HAPUS (modal Bootstrap), 1 kotak untuk tiap karyawan nonaktif.
+     Muncul saat tombol Hapus diklik (data-bs-target="#hapus-ID" sama dengan id="hapus-ID"). -->
+{% for k in karyawan if not k.aktif %}
+<div class="modal fade" id="hapus-{{ k.id_karyawan }}" tabindex="-1">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">Hapus karyawan?</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+
+      <div class="modal-body">
+        <p>Karyawan <b>{{ k.nama }}</b> akan dihapus <b>permanen</b>.</p>
+        {% if k.punya_riwayat %}
+        <div class="alert alert-danger mb-0">
+          Semua data <b>kehadiran</b> dan <b>slip gaji</b> karyawan ini juga ikut terhapus.
+          Data yang dihapus tidak bisa dikembalikan.
+        </div>
+        {% else %}
+        <p class="text-muted mb-0">Karyawan ini belum punya data kehadiran maupun slip gaji.</p>
+        {% endif %}
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" class="btn btn-light" data-bs-dismiss="modal">Batal</button>
+        <!-- Baru di sini data benar-benar dihapus -->
+        <form method="post" action="/karyawan/{{ k.id_karyawan }}/hapus">
+          <button class="btn btn-danger">Ya, hapus permanen</button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endfor %}
 {% endblock %}

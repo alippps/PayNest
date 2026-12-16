@@ -77,7 +77,14 @@ Hasilnya bisa dicek dengan `python kalkulasi.py`.
 - 1 nomor rekening hanya boleh dipakai 1 karyawan (`UNIQUE` di database).
 - 1 karyawan hanya punya 1 data kehadiran & 1 slip per bulan.
 - Kehadiran dikunci kalau gaji bulan itu sudah diproses (batalkan slip dulu untuk mengubah).
-- Karyawan tidak dihapus, hanya dinonaktifkan, supaya riwayat slipnya tetap ada.
+- Ada 2 cara "menghapus" karyawan:
+  - **Nonaktifkan** = *soft delete*. Data masih ada dan bisa diaktifkan lagi. Karyawan
+    nonaktif tidak muncul di form kehadiran dan tidak ikut proses gaji, tapi riwayat slipnya tetap ada.
+  - **Hapus** = *hard delete*. Tombol ini baru muncul setelah karyawan dinonaktifkan. Data karyawan
+    dihapus permanen **beserta semua kehadiran dan slip gajinya** (dalam 1 transaksi).
+  - Kalau cuma salah ketik, cukup pakai **Edit**.
+- Proses gaji yang tidak menghasilkan slip baru akan memberi tahu alasannya
+  (kehadiran belum diisi, atau semua gaji bulan itu sudah diproses).
 
 ## Latihan (coba ubah sendiri)
 
