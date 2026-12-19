@@ -48,6 +48,14 @@ def buat_tabel():
     conn = koneksi()
     with open(FILE_SCHEMA, encoding="utf-8") as f:
         conn.executescript(f.read())
+
+    # Database lama (dibuat sebelum ada fitur persetujuan) belum punya kolom
+    # status & alasan_tolak. Tambahkan, supaya gaji.db yang sudah ada tidak perlu dihapus.
+    kolom = [k["name"] for k in conn.execute("PRAGMA table_info(penggajian)")]
+    if "status" not in kolom:
+        conn.execute("ALTER TABLE penggajian ADD COLUMN status TEXT NOT NULL DEFAULT 'menunggu'")
+    if "alasan_tolak" not in kolom:
+        conn.execute("ALTER TABLE penggajian ADD COLUMN alasan_tolak TEXT")
     conn.close()
 
 
@@ -238,3 +246,12 @@ def proses_gaji(periode):
 
 def batalkan_slip(id_slip):
     simpan("DELETE FROM penggajian WHERE id_slip = ?", (id_slip,))
+
+
+def setujui_slip(id_slip):
+    simpan("UPDATE penggajian SET status = 'disetujui' WHERE id_slip = ?", (id_slip,))
+
+
+def tolak_slip(id_slip, alasan):
+    simpan("UPDATE penggajian SET status = 'ditolak', alasan_tolak = ? WHERE id_slip = ?",
+           (alasan, id_slip))

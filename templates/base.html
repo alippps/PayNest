@@ -17,9 +17,12 @@
       <div class="d-flex flex-wrap">
         <a class="nav-link" href="/">Dashboard</a>
         <a class="nav-link" href="/master">Master</a>
+        {% if session.role == "hrd" %}   {# menu ini khusus HRD #}
         <a class="nav-link" href="/karyawan">Karyawan</a>
         <a class="nav-link" href="/kehadiran">Kehadiran</a>
+        {% endif %}
         <a class="nav-link" href="/penggajian">Penggajian</a>
+        <span class="nav-link role-badge">{{ session.user }} · {{ session.role|upper }}</span>
         <a class="nav-link" href="/logout">Keluar</a>
       </div>
     </div>

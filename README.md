@@ -10,7 +10,14 @@ pip install flask
 python app.py
 ```
 
-Buka **http://127.0.0.1:5000**, lalu login dengan username `admin` dan password `admin123`.
+Buka **http://127.0.0.1:5000**, lalu login dengan salah satu akun berikut:
+
+| Role | Username | Password |
+|---|---|---|
+| HRD | `hrd` | `hrd123` |
+| Finance | `finance` | `finance123` |
+
+Daftar akun ada di `AKUN` di `app.py`. Role disimpan di `session["role"]` saat login.
 
 Saat pertama kali dijalankan, file database `gaji.db` dibuat otomatis dan diisi 3 karyawan contoh.
 Mau mulai dari nol? Hapus `gaji.db`, lalu jalankan `python app.py` lagi.
@@ -50,10 +57,49 @@ templates/karyawan.html → ditampilkan ke browser
 
 ## Alur pemakaian
 
-1. **Master**: lihat daftar departemen dan jabatan (jabatan menentukan gaji pokok + tunjangan).
-2. **Karyawan**: tambah karyawan, pilih departemen, jabatan, dan rekening bank.
-3. **Kehadiran**: isi hari kerja, hari alpha, dan jam lembur per bulan.
-4. **Penggajian**: klik *Proses gaji* → slip dibuat otomatis → *Lihat slip* / *Export CSV*.
+Urusan gaji dibagi ke 2 role:
+
+- **HRD** menyiapkan data dasar (karyawan, kehadiran, lembur), lalu memproses gaji.
+- **Finance** memeriksa slip, menyetujui atau menolaknya, lalu meng-export daftar transfer.
+
+Langkah terakhir selalu di **Finance**. Kalau ditolak, slip kembali ke HRD untuk diperbaiki,
+lalu diperiksa Finance lagi.
+
+```
+HRD: isi karyawan → isi kehadiran → Proses gaji  ◄─────────────────────┐
+                                        ↓                              │
+                          slip berstatus "Menunggu Finance"            │
+                                        ↓                              │
+Finance: periksa slip ─── salah ──► Tolak + alasan                     │
+             │                          ↓                              │
+            benar           HRD: Batalkan slip → perbaiki kehadiran ───┘
+             ↓
+          Setujui → Export CSV → transfer (SELESAI)
+```
+
+1. **Master** (semua role): lihat departemen dan jabatan (jabatan menentukan gaji pokok + tunjangan).
+2. **Karyawan** (HRD): tambah karyawan, pilih departemen, jabatan, dan rekening bank.
+3. **Kehadiran** (HRD): isi hari kerja, hari alpha, dan jam lembur per bulan.
+4. **Proses gaji** (HRD): slip dibuat otomatis dengan status *Menunggu Finance*.
+   Kalau ada yang salah, HRD bisa *Batalkan* slip, perbaiki kehadiran, lalu proses ulang.
+5. **Setujui / Tolak** (Finance): slip yang benar disetujui. Slip yang salah ditolak
+   dengan alasan, lalu HRD membatalkannya, memperbaiki kehadiran, dan memproses ulang.
+6. **Export CSV** (Finance): daftar transfer, hanya berisi slip yang sudah disetujui.
+
+## Hak akses
+
+Diatur di `HAK_AKSES` di `app.py` dan dicek di fungsi `cek_login()` sebelum setiap halaman dibuka.
+
+| Halaman / tombol | HRD | Finance |
+|---|---|---|
+| Dashboard, Master, daftar Penggajian, Lihat slip | ✓ | ✓ |
+| Karyawan (tambah, edit, nonaktifkan, hapus) | ✓ | |
+| Kehadiran | ✓ | |
+| Proses gaji, Batalkan slip | ✓ | |
+| Setujui / Tolak slip, Export CSV | | ✓ |
+
+Menu dan tombol yang bukan hak role-nya disembunyikan. Kalau URL-nya dibuka langsung,
+server tetap menolak dan mengembalikan ke dashboard.
 
 ## Rumus gaji (`kalkulasi.py`)
 
@@ -77,6 +123,8 @@ Hasilnya bisa dicek dengan `python kalkulasi.py`.
 - 1 nomor rekening hanya boleh dipakai 1 karyawan (`UNIQUE` di database).
 - 1 karyawan hanya punya 1 data kehadiran & 1 slip per bulan.
 - Kehadiran dikunci kalau gaji bulan itu sudah diproses (batalkan slip dulu untuk mengubah).
+- Slip yang sudah disetujui Finance tidak bisa dibatalkan HRD.
+- Finance hanya bisa menyetujui / menolak slip yang masih *Menunggu Finance*, dan alasan tolak wajib diisi.
 - Ada 2 cara "menghapus" karyawan:
   - **Nonaktifkan** = *soft delete*. Data masih ada dan bisa diaktifkan lagi. Karyawan
     nonaktif tidak muncul di form kehadiran dan tidak ikut proses gaji, tapi riwayat slipnya tetap ada.

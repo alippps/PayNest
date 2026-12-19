@@ -14,3 +14,4 @@ gaji.db
 # Pengaturan editor
 .vscode/
 .idea/
+.impeccable/

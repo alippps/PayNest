@@ -16,6 +16,7 @@ body {
 .navbar { background: #12192d; }
 .nav-link { padding: .5rem .8rem; border-radius: 10px; color: #aab4cb; }
 .nav-link:hover { color: #fff; background: #ffffff1a; }
+.role-badge, .role-badge:hover { color: #cfcaff; background: none; font-size: .85rem; }
 
 /* Label kecil di atas judul */
 .eyebrow {
@@ -62,9 +63,163 @@ body {
   font-size: 1.2rem;
 }
 
-/* Halaman login */
-.login-wrap { min-height: 70vh; display: grid; place-items: center; }
-.login-box { width: 100%; max-width: 380px; padding: 2rem; border-radius: 16px; background: #fff; border: 1px solid #e1e7f1; }
+/* ================================================= Halaman login */
+.login-body { background: #fff; }
+.login-body ::selection { background: #635bff33; }
+
+/* 2 kolom: kiri perkenalan (gelap), kanan form (putih) */
+.login-page {
+  display: grid;
+  grid-template-columns: 1.1fr 1fr;
+  min-height: 100vh;
+}
+
+/* --- Sisi kiri --- */
+.login-intro {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 3rem;
+  padding: 3rem clamp(2rem, 5vw, 5rem);
+  color: #fff;
+  /* cahaya ungu lembut di pojok, di atas warna navbar */
+  background:
+    radial-gradient(circle at 85% 15%, #635bff59, transparent 45%),
+    radial-gradient(circle at 10% 100%, #635bff26, transparent 40%),
+    #12192d;
+}
+.login-brand { display: flex; align-items: center; gap: .6rem; font-size: 1.2rem; font-weight: 700; }
+.login-logo {
+  display: grid;
+  place-items: center;
+  width: 2.4rem;
+  height: 2.4rem;
+  border-radius: 10px;
+  background: var(--primary);
+}
+.login-intro h1 {
+  max-width: 14ch;
+  margin-bottom: 1rem;
+  font-size: clamp(2.2rem, 4vw, 3.4rem);
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -.02em;
+  text-wrap: balance;
+}
+.login-lead { max-width: 42ch; color: #c3cae0; font-size: 1.1rem; }
+.login-note { color: #9aa4c0; }
+
+/* Alur kerja: garis vertikal dengan titik di tiap langkah */
+.login-flow {
+  max-width: 30rem;
+  margin: 2.5rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.login-flow li {
+  position: relative;
+  padding: 0 0 1.4rem 2rem;
+  color: #dde2f0;
+}
+.login-flow li::before {            /* titik */
+  content: "";
+  position: absolute;
+  left: 0;
+  top: .3rem;
+  width: .8rem;
+  height: .8rem;
+  border: 2px solid var(--primary);
+  border-radius: 50%;
+  background: #12192d;
+}
+.login-flow li::after {             /* garis penghubung */
+  content: "";
+  position: absolute;
+  left: calc(.4rem - 1px);
+  top: 1.2rem;
+  bottom: .1rem;
+  width: 2px;
+  background: #635bff66;
+}
+.login-flow li:last-child::after { display: none; }
+.login-flow li:last-child::before { background: var(--primary); }
+.flow-role {
+  display: block;
+  color: #b4afff;
+  font-size: .8rem;
+  font-weight: 700;
+}
+
+/* --- Sisi kanan --- */
+.login-panel { display: grid; place-items: center; padding: 3rem 1.5rem; }
+.login-form { width: 100%; max-width: 400px; animation: muncul .6s cubic-bezier(.16, 1, .3, 1); }
+.login-form h2 { font-size: 2rem; font-weight: 800; letter-spacing: -.02em; }
+
+.login-form .input-group-text { background: #f5f7fb; color: var(--muted); }
+.login-form .form-control { padding: .7rem .9rem; }
+.login-form .form-control:focus,
+.demo-akun:focus-visible {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 .25rem #635bff40;
+  outline: none;
+}
+.login-form .btn-primary { padding: .8rem; transition: background .2s, transform .2s; }
+.login-form .btn-primary:hover { background: #5148e6; border-color: #5148e6; }
+.login-form .btn-primary:active { transform: scale(.98); }
+
+/* Garis "Akun demo" */
+.login-divider {
+  display: flex;
+  align-items: center;
+  gap: .8rem;
+  margin: 2rem 0 1rem;
+  color: #5f6b80;
+  font-size: .85rem;
+}
+.login-divider::before,
+.login-divider::after { content: ""; flex: 1; height: 1px; background: #e1e7f1; }
+
+/* Kartu akun demo (bisa diklik) */
+.demo-akun {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: .15rem;
+  width: 100%;
+  height: 100%;
+  padding: .9rem;
+  border: 1px solid #e1e7f1;
+  border-radius: 12px;
+  background: #fff;
+  color: var(--ink);
+  text-align: left;
+  transition: border-color .2s, background .2s, box-shadow .2s;
+}
+.demo-akun:hover {
+  border-color: #cfcaff;
+  background: #fafaff;
+  box-shadow: 0 6px 16px -8px #635bff59;
+}
+.demo-akun i { margin-bottom: .3rem; color: var(--primary); font-size: 1.3rem; }
+.demo-akun small { color: #5f6b80; line-height: 1.3; }
+.demo-akun code { margin-top: .4rem; color: var(--primary); font-size: .75rem; }
+
+/* Form muncul pelan saat halaman dibuka */
+@keyframes muncul {
+  from { opacity: 0; transform: translateY(12px); }
+  to   { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .login-form { animation: none; }
+}
+
+/* Layar kecil (HP): kolom ditumpuk, alur kerja disembunyikan */
+@media (max-width: 900px) {
+  .login-page { grid-template-columns: 1fr; }
+  .login-intro { gap: 1.5rem; padding: 2rem 1.5rem; }
+  .login-intro h1 { max-width: none; font-size: 2rem; }
+  .login-flow, .login-note { display: none; }
+}
 
 /* Saat dicetak: sembunyikan navbar & tombol */
 @media print {

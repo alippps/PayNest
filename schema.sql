@@ -5,7 +5,7 @@
 --   jabatan     -> posisi + gaji pokok + tunjangan
 --   karyawan    -> data orang
 --   kehadiran   -> absen & lembur per bulan
---   penggajian  -> slip gaji per bulan
+--   penggajian  -> slip gaji per bulan (dibuat HRD, disetujui Finance)
 -- ============================================================
 
 CREATE TABLE IF NOT EXISTS departemen (
@@ -51,6 +51,9 @@ CREATE TABLE IF NOT EXISTS penggajian (
     bpjs           INTEGER NOT NULL,
     pph21          INTEGER NOT NULL,
     gaji_bersih    INTEGER NOT NULL,
+    status         TEXT    NOT NULL DEFAULT 'menunggu'           -- diubah oleh Finance
+                   CHECK (status IN ('menunggu', 'disetujui', 'ditolak')),
+    alasan_tolak   TEXT,                       -- diisi Finance kalau slip ditolak
     UNIQUE (id_karyawan, periode)              -- gaji tidak bisa dibayar 2x sebulan
 );
 

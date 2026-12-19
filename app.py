@@ -21,8 +21,32 @@ app = Flask(__name__)
 app.secret_key = "rahasia-tugas-kuliah"      # wajib ada supaya session/login jalan
 app.jinja_env.filters["rupiah"] = rupiah      # di HTML bisa tulis {{ angka|rupiah }}
 
-USERNAME = "admin"
-PASSWORD = "admin123"
+# Daftar akun. Tiap akun punya role (peran):
+#   hrd     -> menyiapkan data: karyawan, kehadiran, lalu proses gaji
+#   finance -> memeriksa slip, menyetujui (atau menolak), lalu export daftar transfer
+AKUN = {
+    "hrd":     {"password": "hrd123",     "role": "hrd"},
+    "finance": {"password": "finance123", "role": "finance"},
+}
+
+# Halaman yang hanya boleh dibuka role tertentu (pakai nama fungsi rutenya).
+# Halaman yang TIDAK ada di sini boleh dibuka semua role
+# (dashboard, master, daftar penggajian, lihat slip).
+HAK_AKSES = {
+    # Tugas HRD
+    "karyawan":         ["hrd"],
+    "simpan_karyawan":  ["hrd"],
+    "status_karyawan":  ["hrd"],
+    "hapus_karyawan":   ["hrd"],
+    "kehadiran":        ["hrd"],
+    "simpan_kehadiran": ["hrd"],
+    "proses_gaji":      ["hrd"],
+    "batalkan_slip":    ["hrd"],
+    # Tugas Finance
+    "setujui_slip":     ["finance"],
+    "tolak_slip":       ["finance"],
+    "export_csv":       ["finance"],
+}
 DAFTAR_BANK = ["BCA", "BRI", "BNI", "Mandiri", "BSI"]
 
 
@@ -45,17 +69,29 @@ def periode_dipilih():
 @app.before_request
 def cek_login():
     """Dijalankan SEBELUM setiap halaman dibuka.
-    Kalau belum login, paksa ke halaman login."""
+    1. Kalau belum login, paksa ke halaman login.
+    2. Kalau role-nya tidak boleh membuka halaman ini, kembalikan ke dashboard."""
     halaman_bebas = ["login", "static"]
-    if request.endpoint not in halaman_bebas and "user" not in session:
+    if request.endpoint in halaman_bebas:
+        return
+
+    if session.get("user") not in AKUN:   # belum login (atau akunnya sudah dihapus)
+        session.clear()
         return redirect("/login")
+
+    role_yang_boleh = HAK_AKSES.get(request.endpoint)
+    if role_yang_boleh and session["role"] not in role_yang_boleh:
+        flash("Kamu tidak punya akses ke halaman itu.", "danger")
+        return redirect("/")
 
 
 @app.route("/login", methods=["GET", "POST"])
 def login():
     if request.method == "POST":
-        if request.form["username"] == USERNAME and request.form["password"] == PASSWORD:
-            session["user"] = USERNAME
+        akun = AKUN.get(request.form["username"])
+        if akun and request.form["password"] == akun["password"]:
+            session["user"] = request.form["username"]
+            session["role"] = akun["role"]    # dipakai nanti untuk membatasi menu
             return redirect("/")
         flash("Username atau password salah.", "danger")
     return render_template("login.html")
@@ -72,8 +108,10 @@ def logout():
 def dashboard():
     periode = periode_dipilih()
     slip = db.slip_periode(periode)
-    total = sum(s["gaji_bersih"] for s in slip)
+    total = sum(s["gaji_bersih"] for s in slip if s["status"] == "disetujui")
+    jumlah_ditolak = len([s for s in slip if s["status"] == "ditolak"])
     return render_template("dashboard.html", periode=periode, slip=slip, total=total,
+                           jumlah_ditolak=jumlah_ditolak,
                            jumlah_karyawan=len(db.karyawan_aktif()),
                            jumlah_kehadiran=len(db.kehadiran_periode(periode)))
 
@@ -187,7 +225,8 @@ def simpan_kehadiran():
     elif hari_alpha > hari_kerja:
         flash("Hari alpha tidak boleh lebih dari hari kerja.", "danger")
     elif db.sudah_digaji(f["id_karyawan"], periode):
-        flash("Gaji bulan ini sudah diproses, kehadiran tidak bisa diubah.", "danger")
+        flash("Gaji bulan ini sudah diproses, kehadiran tidak bisa diubah. "
+              "Batalkan dulu slipnya di menu Penggajian.", "danger")
     else:
         try:
             db.simpan_kehadiran(f["id_karyawan"], periode, hari_kerja, hari_alpha, jam_lembur)
@@ -233,8 +272,49 @@ def proses_gaji():
 
 @app.route("/penggajian/<int:id_slip>/batal", methods=["POST"])
 def batalkan_slip(id_slip):
-    db.batalkan_slip(id_slip)
-    flash("Slip dibatalkan.", "warning")
+    """HRD membatalkan slip (misalnya ditolak Finance karena datanya salah),
+    selama belum disetujui Finance. Setelah itu kehadiran bisa diperbaiki & gaji diproses ulang."""
+    slip = db.cari_slip(id_slip)
+    if slip is None:
+        flash("Slip tidak ditemukan.", "danger")
+    elif slip["status"] == "disetujui":
+        flash("Slip sudah disetujui Finance, tidak bisa dibatalkan.", "danger")
+    else:
+        db.batalkan_slip(id_slip)
+        flash("Slip dibatalkan.", "warning")
+    return redirect(f"/penggajian?periode={request.form['periode']}")
+
+
+@app.route("/penggajian/<int:id_slip>/setujui", methods=["POST"])
+def setujui_slip(id_slip):
+    """Finance menyetujui slip yang dibuat HRD. Setelah disetujui, slip ikut di Export CSV."""
+    slip = db.cari_slip(id_slip)
+    if slip is None:
+        flash("Slip tidak ditemukan.", "danger")
+    elif slip["status"] != "menunggu":
+        flash(f"Slip ini sudah {slip['status']}, tidak bisa disetujui lagi.", "info")
+    else:
+        db.setujui_slip(id_slip)
+        flash(f"Slip {slip['nama']} disetujui.", "success")
+    return redirect(f"/penggajian?periode={request.form['periode']}")
+
+
+@app.route("/penggajian/<int:id_slip>/tolak", methods=["POST"])
+def tolak_slip(id_slip):
+    """Finance menolak slip + menulis alasannya. Slip kembali ke HRD untuk diperbaiki."""
+    slip = db.cari_slip(id_slip)
+    alasan = request.form.get("alasan", "").strip()
+    if slip is None:
+        flash("Slip tidak ditemukan.", "danger")
+    elif slip["status"] != "menunggu":
+        flash(f"Slip ini sudah {slip['status']}, tidak bisa ditolak lagi.", "info")
+    elif not alasan:
+        flash("Tulis alasan penolakan, supaya HRD tahu apa yang harus diperbaiki.", "danger")
+    elif len(alasan) > 200:
+        flash("Alasan penolakan maksimal 200 huruf.", "danger")
+    else:
+        db.tolak_slip(id_slip, alasan)
+        flash(f"Slip {slip['nama']} ditolak dan dikembalikan ke HRD.", "warning")
     return redirect(f"/penggajian?periode={request.form['periode']}")
 
 
@@ -249,12 +329,18 @@ def slip(id_slip):
 
 @app.route("/penggajian/export")
 def export_csv():
-    """Download daftar transfer gaji dalam bentuk file CSV (bisa dibuka di Excel)."""
+    """Download daftar transfer gaji dalam bentuk file CSV (bisa dibuka di Excel).
+    Hanya slip yang sudah disetujui Finance yang ikut ditransfer."""
     periode = periode_dipilih()
+    disetujui = [s for s in db.slip_periode(periode) if s["status"] == "disetujui"]
+    if not disetujui:
+        flash(f"Belum ada slip periode {periode} yang disetujui, tidak ada yang di-export.", "warning")
+        return redirect(f"/penggajian?periode={periode}")
+
     file = io.StringIO()
     tulis = csv.writer(file)
     tulis.writerow(["Nama", "Bank", "No Rekening", "Gaji Bersih"])
-    for s in db.slip_periode(periode):
+    for s in disetujui:
         tulis.writerow([s["nama"], s["bank"], s["no_rekening"], s["gaji_bersih"]])
     return Response(file.getvalue(), mimetype="text/csv",
                     headers={"Content-Disposition": f"attachment; filename=gaji_{periode}.csv"})

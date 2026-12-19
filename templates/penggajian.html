@@ -15,11 +15,14 @@
 <!-- Tombol aksi -->
 <div class="card mb-4">
   <div class="card-body d-flex gap-2 align-items-center">
+    {% if session.role == "hrd" %}
     <form method="post" action="/penggajian/proses">
       <input type="hidden" name="periode" value="{{ periode }}">
       <button class="btn btn-primary">Proses gaji {{ periode }}</button>
     </form>
-    <a class="btn btn-outline-success" href="/penggajian/export?periode={{ periode }}">Export CSV</a>
+    {% else %}
+    <a class="btn btn-outline-success" href="/penggajian/export?periode={{ periode }}">Export CSV (yang disetujui)</a>
+    {% endif %}
     <strong class="ms-auto">Total: {{ total|rupiah }}</strong>
   </div>
 </div>
@@ -27,22 +30,47 @@
 <!-- Daftar slip -->
 <div class="card">
   <table class="table align-middle mb-0">
-    <tr><th>Nama</th><th class="text-end">Gaji bersih</th><th></th></tr>
+    <tr><th>Nama</th><th class="text-end">Gaji bersih</th><th>Status</th><th></th></tr>
     {% for s in slip %}
     <tr>
       <td>{{ s.nama }}</td>
       <td class="text-end fw-bold">{{ s.gaji_bersih|rupiah }}</td>
+      <td>
+        {% if s.status == "disetujui" %}
+          <span class="badge text-bg-success">Disetujui</span>
+        {% elif s.status == "ditolak" %}
+          <span class="badge text-bg-danger">Ditolak</span>
+          <div class="small text-danger">{{ s.alasan_tolak }}</div>
+        {% else %}
+          <span class="badge text-bg-warning">Menunggu Finance</span>
+        {% endif %}
+      </td>
       <td class="text-end">
         <a class="btn btn-sm btn-outline-primary" href="/slip/{{ s.id_slip }}">Lihat slip</a>
-        <form class="d-inline" method="post" action="/penggajian/{{ s.id_slip }}/batal">
-          <input type="hidden" name="periode" value="{{ periode }}">
-          <button class="btn btn-sm btn-outline-danger">Batalkan</button>
-        </form>
+        {% if session.role == "hrd" and s.status != "disetujui" %}
+          {# HRD: batalkan slip yang menunggu / ditolak, lalu perbaiki kehadiran & proses ulang #}
+          <form class="d-inline" method="post" action="/penggajian/{{ s.id_slip }}/batal">
+            <input type="hidden" name="periode" value="{{ periode }}">
+            <button class="btn btn-sm btn-outline-danger">Batalkan</button>
+          </form>
+        {% elif session.role == "finance" and s.status == "menunggu" %}
+          {# Finance: setujui, atau tolak dengan alasan #}
+          <form class="d-inline" method="post" action="/penggajian/{{ s.id_slip }}/setujui">
+            <input type="hidden" name="periode" value="{{ periode }}">
+            <button class="btn btn-sm btn-success">Setujui</button>
+          </form>
+          <form class="d-inline-flex gap-1 mt-1" method="post" action="/penggajian/{{ s.id_slip }}/tolak">
+            <input type="hidden" name="periode" value="{{ periode }}">
+            <input class="form-control form-control-sm" name="alasan" placeholder="Alasan tolak"
+                   maxlength="200" required>
+            <button class="btn btn-sm btn-outline-danger">Tolak</button>
+          </form>
+        {% endif %}
       </td>
     </tr>
     {% else %}
-    <tr><td colspan="3" class="text-center text-muted py-5">
-      Belum ada slip. Pastikan kehadiran sudah diisi, lalu klik "Proses gaji".
+    <tr><td colspan="4" class="text-center text-muted py-5">
+      Belum ada slip. HRD perlu mengisi kehadiran, lalu klik "Proses gaji".
     </td></tr>
     {% endfor %}
   </table>
